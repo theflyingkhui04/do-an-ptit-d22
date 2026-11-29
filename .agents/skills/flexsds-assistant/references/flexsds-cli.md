@@ -62,6 +62,14 @@ grid shorter than --max-num-seqs is accepted with "Profile measured up to B=N" (
 planner uses the nearest measured batch). Launch failure
 returns 1; foreground child exits propagate. Started process/background PID/
 successful deployment is not endpoint readiness or performance evidence.
+In an interactive terminal (stdin and stdout are TTYs) the started endpoint shows a menu: Watch log /
+Realtime chat with deployed LLM / Export API config JSON (for web demo). Only the export item writes
+a secret-free JSON (default ./serving_config.json: endpoint, served_model, target_model, draft_model,
+draft_method, eagle_version, enable_adaptive, target_gpu, hardware.device_name = NVIDIA T4/A10/L40S/A100
+on Modal, the local GPU name otherwise). The web console imports it under Edit endpoint -> Import
+serving_config.json to fill display-only notes (chip, decoding, target, draft); they never change a
+measurement. Without a TTY (agents, pipes) there is no menu and no file: tell the user to export from
+their own terminal or pick the notes by hand. CLI endpoints have no API key.
 ADAPTIVE_ENABLE_VRAM_GUARD controls runtime speculative budgets separately.
 
 ## Backend details

@@ -202,7 +202,7 @@ describe("endpoints and alias flow", () => {
     expect(addEndpoints).toHaveBeenCalledWith([{ url, name: "#1", api_key: "k-1" }]);
   });
 
-  it("edits alias, URL, key and notes without baseline checkboxes or verbose hints", async () => {
+  it("edits alias, URL and notes without baseline checkboxes, verbose hints or an API key section", async () => {
     const updateEndpoint = vi.fn(async () => ENDPOINTS[1]);
     const api = fakeApi({ updateEndpoint });
     open("endpoints", api);
@@ -211,12 +211,15 @@ describe("endpoints and alias flow", () => {
     const drawer = screen.getByRole("dialog", { name: "Chỉnh sửa endpoint" });
     expect(within(drawer).queryByText(/Model gốc/)).toBeNull();
     expect(within(drawer).queryByText(/endpoint mốc/i)).toBeNull();
+    expect(within(drawer).queryByText("Xác thực")).toBeNull();
+    expect(within(drawer).queryByText(/API key/)).toBeNull();
+    expect(within(drawer).queryByRole("button", { name: /khóa/i })).toBeNull();
+    expect(within(drawer).getByText("Cấu hình phục vụ (ghi chú)")).toBeInTheDocument();
     expect(within(drawer).getByLabelText("Alias")).toHaveFocus();
 
     await user.clear(within(drawer).getByLabelText("Alias"));
     await user.type(within(drawer).getByLabelText("Alias"), "#2 L4");
-    await user.clear(within(drawer).getByLabelText("Chip"));
-    await user.type(within(drawer).getByLabelText("Chip"), "NVIDIA A10");
+    await user.selectOptions(within(drawer).getByLabelText("Chip"), "NVIDIA A10");
     const decodingSelect = within(drawer).getByLabelText("Phương pháp giải mã");
     expect(within(decodingSelect).getByRole("option", { name: "EAGLE-1 (K cố định)" })).toBeInTheDocument();
     expect(within(decodingSelect).getByRole("option", { name: "EAGLE-1 (Hardware-Adaptive)" })).toBeInTheDocument();
@@ -235,6 +238,72 @@ describe("endpoints and alias flow", () => {
       name: "#2 L4",
       meta: { gpu: "NVIDIA A10", draft_method: "eagle3.1" },
     });
+  });
+
+  it("offers the CLI's GPUs as chip choices and keeps any other GPU as typed text", async () => {
+    const updateEndpoint = vi.fn(async () => ENDPOINTS[1]);
+    open("endpoints", fakeApi({ updateEndpoint }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Sửa adaptive" }));
+    const drawer = screen.getByRole("dialog", { name: "Chỉnh sửa endpoint" });
+    const chip = within(drawer).getByLabelText("Chip");
+    expect(within(chip).getAllByRole("option").map((o) => o.textContent)).toEqual(
+      ["Chưa xác định", "NVIDIA T4", "NVIDIA A10", "NVIDIA L40S", "NVIDIA A100", "GPU khác…"]);
+    // The fixture stores "L4", which `flexsds serve --gpu` does not offer.
+    expect(chip).toHaveValue("other");
+    const other = within(drawer).getByLabelText("Tên GPU khác");
+    expect(other).toHaveValue("NVIDIA L4");
+
+    await user.clear(other);
+    await user.type(other, "NVIDIA GeForce RTX 4090");
+    await user.click(within(drawer).getByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() => expect(updateEndpoint).toHaveBeenCalledWith(FAST, { meta: { gpu: "NVIDIA GeForce RTX 4090" } }));
+  });
+
+  it("fills the chip and decoding choices from serving_config.json, with the import button first", async () => {
+    const updateEndpoint = vi.fn(async () => ENDPOINTS[0]);
+    open("endpoints", fakeApi({ updateEndpoint }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Sửa vanilla" }));
+    const drawer = screen.getByRole("dialog", { name: "Chỉnh sửa endpoint" });
+    const importer = within(drawer).getByLabelText("Nhập từ serving_config.json");
+    const chip = within(drawer).getByLabelText("Chip");
+    expect(importer.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const config = {
+      flexsds_version: "0.3.0", backend: "modal", target_model: "Qwen/Qwen2.5-7B-Instruct-AWQ",
+      draft_model: "duckhoi/qwen2.5-7b-eagle3.1-speculator", draft_method: "eagle3", eagle_version: "3.1",
+      enable_adaptive: true, target_gpu: "A100", hardware: { device_name: "NVIDIA A100" },
+    };
+    await user.upload(importer, new File([JSON.stringify(config)], "serving_config.json", { type: "application/json" }));
+    await waitFor(() => expect(chip).toHaveValue("NVIDIA A100"));
+    expect(within(drawer).getByLabelText("Phương pháp giải mã")).toHaveValue("eagle31_adaptive");
+    expect(within(drawer).queryByLabelText("Tên GPU khác")).toBeNull();
+    expect(within(drawer).getByLabelText("Model draft")).toBeEnabled();
+
+    await user.selectOptions(within(drawer).getByLabelText("Phương pháp giải mã"), "Tiêu chuẩn (Vanilla)");
+    expect(within(drawer).getByLabelText("Model draft")).toBeDisabled();
+    // The imported draft must not be saved once the decoding is vanilla.
+    await user.click(within(drawer).getByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() => expect(updateEndpoint).toHaveBeenCalledWith(BASE, {
+      meta: { gpu: "NVIDIA A100", draft_method: "none", adaptive: false, target_model: "Qwen/Qwen2.5-7B-Instruct-AWQ" },
+    }));
+  });
+
+  it("puts delete in the drawer footer beside cancel and still asks first", async () => {
+    const api = fakeApi();
+    open("endpoints", api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Sửa adaptive" }));
+    const drawer = screen.getByRole("dialog", { name: "Chỉnh sửa endpoint" });
+    expect(within(drawer).queryByText("Gỡ endpoint khỏi danh sách hiện tại.")).toBeNull();
+    const footer = within(drawer).getByRole("button", { name: "Hủy" }).closest("footer")!;
+    expect(within(footer).getAllByRole("button").map((b) => b.textContent)).toEqual(["Xóa endpoint", "Hủy", "Lưu thay đổi"]);
+
+    await user.click(within(footer).getByRole("button", { name: "Xóa endpoint" }));
+    const confirm = screen.getByRole("alertdialog", { name: "Xóa endpoint adaptive?" });
+    await user.click(within(confirm).getByRole("button", { name: "Xóa endpoint" }));
+    await waitFor(() => expect(api.deleteEndpoint).toHaveBeenCalledWith(FAST));
   });
 
   it("keeps polling a waking GPU until it is online", async () => {
