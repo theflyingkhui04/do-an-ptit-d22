@@ -120,6 +120,26 @@ def test_submit_gpu_retries_wrong_card_then_gives_up(monkeypatch):
     assert "12" in str(exc.value)
 
 
+def _fake_card(monkeypatch, device: str) -> None:
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=SimpleNamespace(get_device_name=lambda index: device)))
+    monkeypatch.setitem(sys.modules, "pynvml", SimpleNamespace(
+        nvmlInit=lambda: None, nvmlDeviceGetHandleByIndex=lambda index: "handle",
+        nvmlDeviceGetUUID=lambda handle: "GPU-a0677363", nvmlSystemGetDriverVersion=lambda: "620.70.06"))
+
+
+def test_container_asks_for_another_card_when_it_is_not_the_adaptive_profile_card(monkeypatch):
+    # The A100 campaign of 29/11 got an A100 80GB PCIe for the SXM4 profile and lost every adaptive cell.
+    locks = FakeDict()
+    module, _, _ = _load(monkeypatch, locks=locks)
+    _fake_card(monkeypatch, "NVIDIA A100 80GB PCIe")
+    record = camp.plan("camp1", "a" * 40, mode="fast", gpus="A100", workloads="W2")
+    profile = json.dumps({"metadata": {"device": "NVIDIA A100-SXM4-80GB"}})
+    result = module._gpu_main("A100", json.dumps(record), json.dumps(record["cells"]), profile)
+    assert result["stopped"].startswith("WrongGpu") and "NVIDIA A100-SXM4-80GB" in result["stopped"]
+    assert result["gpu_name"] == "NVIDIA A100 80GB PCIe"
+    assert locks == {}  # nothing started; submit_gpu asks Modal for another card
+
+
 def test_submit_gpu_returns_call_id_when_card_is_right(monkeypatch):
     locks = FakeDict()
     module, _, _ = _load(monkeypatch, locks=locks)
