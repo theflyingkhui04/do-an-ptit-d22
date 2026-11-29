@@ -7,14 +7,18 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from tests._runtime_profiles import a10_runtime_profile
+
+
+@pytest.fixture(autouse=True)
+def _full_step_telemetry(monkeypatch):
+    """These tests read the per-request step records, i.e. ADAPTIVE_STEP_TELEMETRY_MODE=full."""
+    monkeypatch.setattr("src.server.budget_planner.DEFAULT_STEP_TELEMETRY_MODE", "full")
+
 
 A10G_PROFILE_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "src"
-    / "flexsds"
-    / "profiles"
-    / "profile_sm_86_remote_a10g_fcda5486b12d.json"
-)
+    Path(__file__).resolve().parents[1] / "experiments" / "runs" / "flexsds_bench" / "flexsds-fast-a10-2611b" / "servers" / "A10" / "hardware_profile.json"
+)  # A10 component calibration (campaign evidence; no longer packaged)
 
 
 def _load_a10g_profile():
@@ -180,7 +184,7 @@ def test_planner_batched_step_telemetry_opens_once_and_flushes_on_finish_and_clo
 
     planner = AdaptiveBudgetPlanner.from_env(
         {
-            "FLEXSDS_PROFILE_PATH": str(A10G_PROFILE_PATH),
+            "FLEXSDS_PROFILE_PATH": str(a10_runtime_profile()),
             "ADAPTIVE_STEP_TELEMETRY_PATH": str(step_path),
             "ADAPTIVE_STEP_TELEMETRY_FLUSH_EVERY": "64",
         }
@@ -236,7 +240,7 @@ def test_runner_and_modal_step_telemetry_batching_and_opt_out(monkeypatch):
         "draft_method": data["draft_method"],
         "target_revision": data["models"]["target_revision"],
         "draft_revision": data["models"]["draft_revision"],
-        "profile_path": str(A10G_PROFILE_PATH),
+        "profile_path": str(a10_runtime_profile()),
         "enable_adaptive": True,
         "target_gpu": "A10",
     }
@@ -292,7 +296,7 @@ def test_cli_no_step_telemetry_flag_forwards_opt_out(monkeypatch, capsys):
         "load_profile_for_hardware",
         lambda *a, **kw: (object(), A10G_PROFILE_PATH.name),
     )
-    monkeypatch.setattr(cli_main, "resolve_profile_path", lambda name: A10G_PROFILE_PATH)
+    monkeypatch.setattr(cli_main, "resolve_profile_path", lambda name: a10_runtime_profile())
 
     rc = cli_main.main(
         [

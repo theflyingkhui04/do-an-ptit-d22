@@ -48,7 +48,7 @@ class TelemetryMonitor:
         return records
 
     # Per-step planning records in serving_steps.jsonl (two per request per step): not displayed.
-    HIDDEN_RECORD_TYPES = frozenset({"planned_decision", "scheduled_budget"})
+    HIDDEN_RECORD_TYPES = frozenset({"planned_decision", "scheduled_budget", "step_schedule"})
 
     @staticmethod
     def format_record(record: Dict[str, Any]) -> Optional[str]:
@@ -61,6 +61,16 @@ class TelemetryMonitor:
         record_type = record.get("record_type")
         if record_type in TelemetryMonitor.HIDDEN_RECORD_TYPES:
             return None
+        # Compact step telemetry (ADAPTIVE_STEP_TELEMETRY_MODE=compact): one plan and one feedback row per step.
+        if record_type == "step_plan":
+            probe = " probe" if record.get("batch_probe") else ""
+            return (f"[[36mPlan {record.get('plan_sequence', '-')}[0m] B={record.get('concurrency_batch_b', '-')} | "
+                    f"K={record.get('batch_k_selected', '-')} | {record.get('reason', '-')}{probe} | lane={lane}")
+        if record_type == "step_feedback":
+            accepted, drafted = record.get("accepted", 0), record.get("drafted", 0)
+            color = "[32m" if drafted and accepted * 2 >= drafted else "[33m"
+            return (f"[[36mPlan {record.get('source_plan_sequence', '-')}[0m] n={record.get('n', '-')} | "
+                    f"{color}accepted={accepted}/{drafted}[0m | lane={lane}")
         if record_type == "verification_feedback_skipped":
             return (f"[\033[36mStep -\033[0m] \033[33mfeedback skipped "
                     f"({record.get('lineage_status', 'unknown')})\033[0m | lane={lane}")

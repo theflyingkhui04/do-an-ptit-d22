@@ -119,7 +119,7 @@ def _only_a10_packaged(tmp_path, monkeypatch):
     packaged = tmp_path / "packaged"
     packaged.mkdir()
     for path in cm.PROFILES_DIR.glob("*.json"):
-        if "remote" not in path.name or "a10g" in path.name:
+        if "remote" not in path.name or "_remote_a10_" in path.name or "_remote_a10g_" in path.name:  # A10 only
             shutil.copy(path, packaged / path.name)
     monkeypatch.setattr(cm, "PROFILES_DIR", packaged)
 
@@ -1015,7 +1015,7 @@ def test_plan_overview_says_when_a_profile_stops_below_the_largest_batch():
         "A10": {"status": "ready", "profile_name": "a10.json", "max_batch": 32},
     }
     text = camp.format_plan_overview(record)
-    assert "T4   [ready] t4.json (measured B<=8; larger batches use B=8 costs)" in text
+    assert "T4   [ready] t4.json (measured B<=8; larger batches use extrapolated costs)" in text
     assert "A10  [ready] a10.json\n" in text + "\n"
 
 

@@ -44,9 +44,16 @@ def inspect_profile(text):
         raise ValueError('Profile requires device, target model, and draft model metadata.')
     # Reject non-finite values even in fields not consumed by a legacy reader.
     json.dumps(data, allow_nan=False)
-    if meta.get('schema') == 'flexsds-component-v2':
+    if meta.get('schema') == cost_model.COMPONENT_SCHEMA:
+        # A component calibration is converted to the runtime format (bootstrap step profile, design §15).
+        from flexsds.core.step_profile import make_bootstrap_profile
         cost_model.validate_measured_profile(data)
-        status = 'measured'
+        data = make_bootstrap_profile(data)
+        cost_model.validate_profile(data)
+        status = 'bootstrap'
+    elif meta.get('schema') in cost_model.MEASURED_SCHEMAS:
+        cost_model.validate_profile(data)
+        status = data['metadata'].get('measurement_status', 'measured')
     elif meta.get('schema'):
         raise ValueError('Unsupported hardware profile schema.')
     else:

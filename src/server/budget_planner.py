@@ -14,7 +14,7 @@ import time
 import weakref
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from src.proposer.adapter import AdaptiveProposerAdapter
 from src.proposer.controller import BudgetDecision
@@ -42,6 +42,11 @@ class StepPlan:
     plan_sequence: Optional[int] = None
 
 
+DEFAULT_K_SWITCH_MARGIN = 0.05  # keep the batch K unless another K scores at least 5 % higher
+STEP_TELEMETRY_MODES = frozenset({"compact", "full"})
+DEFAULT_STEP_TELEMETRY_MODE = "compact"  # one record per step; "full" keeps the per-request records
+
+
 class AdaptiveBudgetPlanner:
     """Turns per-request AdaptiveDraftController decisions into a batch plan."""
 
@@ -58,6 +63,8 @@ class AdaptiveBudgetPlanner:
         hardware_profile: Optional[dict] = None,
         k_selection: str = "max_k",
         probe_alpha_cap: float = 0.80,
+        k_switch_margin: float = DEFAULT_K_SWITCH_MARGIN,
+        step_telemetry_mode: Optional[str] = None,
     ):
         if k_selection not in K_SELECTION_MODES:
             raise ValueError(f"k_selection must be one of {sorted(K_SELECTION_MODES)}: {k_selection!r}")
@@ -94,6 +101,18 @@ class AdaptiveBudgetPlanner:
         self._plan_sequence = 0
         self.k_selection = k_selection
         self._probe_alpha_cap = float(probe_alpha_cap)
+        if (isinstance(k_switch_margin, bool) or not isinstance(k_switch_margin, (int, float))
+                or not math.isfinite(k_switch_margin) or not 0.0 <= k_switch_margin <= 1.0):
+            raise ValueError("k_switch_margin must be finite and in [0, 1]")
+        self.k_switch_margin = float(k_switch_margin)
+        step_telemetry_mode = step_telemetry_mode or DEFAULT_STEP_TELEMETRY_MODE
+        if step_telemetry_mode not in STEP_TELEMETRY_MODES:
+            raise ValueError(f"step_telemetry_mode must be one of {sorted(STEP_TELEMETRY_MODES)}: {step_telemetry_mode!r}")
+        self.step_telemetry_mode = step_telemetry_mode
+        self._last_plan_time: Optional[float] = None
+        self._open_schedule: Optional[dict] = None   # compact: one step_schedule record per schedule step
+        self._open_feedback: Optional[dict] = None   # compact: one step_feedback record per verified plan
+        self._last_batch_k: Optional[int] = None  # batch K of the last non-probe step (switch margin)
         # In batch mode probing belongs to the planner: per-request probes would drag the whole batch into a
         # drafting step (batch K = max(k_i)), so the controllers' own probing is disabled.
         self._batch_probe_interval = int(self.adapter.controller_kwargs.get("probe_interval", DEFAULT_PROBE_INTERVAL))
@@ -141,6 +160,14 @@ class AdaptiveBudgetPlanner:
         """
         kv_pct = 100.0 * kv_usage
         vram = NO_VRAM_READING_MB if free_vram_mb is None else free_vram_mb
+        now = time.perf_counter()
+        interval_ms = None if self._last_plan_time is None else (now - self._last_plan_time) * 1000.0
+        self._last_plan_time = now
+        if self.step_telemetry_mode == "compact" and self.k_selection == "batch":
+            ids = list(decode_req_ids)
+            if ids and self._batch_costed(self.adapter.get_controller(ids[0])):
+                return self._plan_batch_step(ids, batch_size, kv_pct, vram, interval_ms)
+            decode_req_ids = ids
 
         per_request_k: Dict[str, int] = {}
         nodes: Dict[str, int] = {}
@@ -182,6 +209,7 @@ class AdaptiveBudgetPlanner:
         else:
             batch_k = min(max(batch["best_k"], self.min_batch_k), self.max_k)
             batch_probe = batch["best_k"] == 0 and self._probe_due(batch)
+            self._record_batch_choice(batch, probe=batch_probe)
             if batch_probe:
                 batch_k = batch["probe_k"]
             guard_cap = {
@@ -213,26 +241,99 @@ class AdaptiveBudgetPlanner:
                         batch_node_count=batch_node_count, per_request_node_count=nodes,
                         per_request_decisions=decisions, plan_sequence=self._plan_sequence)
 
+    def _plan_batch_step(self, ids: List[str], batch_size: int, kv_pct: float, vram: float,
+                         interval_ms: Optional[float]) -> StepPlan:
+        """Batch-K step without per-request budget decisions (compact telemetry; design §7).
+
+        Per request only the decision alpha and the memory guard (evaluated once per step) are needed;
+        the per-request cost rule's probe counter and history are unused once K is chosen per batch.
+        """
+        alphas: List[float] = []
+        estimators: Dict[str, str] = {}
+        guard: Dict[str, int] = {}
+        decisions: Dict[str, BudgetDecision] = {}
+        first = None
+        for req_id in ids:
+            self._known_requests.add(req_id)
+            controller = self.adapter.get_controller(req_id)
+            first = first or controller
+            alpha, estimator = controller.decision_alpha()
+            alphas.append(alpha)
+            estimators[req_id] = estimator
+            memory = controller.apply_memory_pressure_rule(free_vram_mb=vram, kv_cache_usage_pct=kv_pct)
+            if memory is not None:
+                guard[req_id], reason = memory
+                decisions[req_id] = BudgetDecision(k=guard[req_id], alpha_ema=alpha, expected_tokens=1.0,
+                                                   reason=reason, speedup=1.0, status="memory_guard",
+                                                   decision_policy="memory_guard", alpha_estimator=estimator)
+        batch = self._choose_for_batch(first, alphas, batch_size, bool(guard))
+        if batch["best_k"] > 0:
+            self._batch_fallback_steps = 0
+        batch_k = min(max(batch["best_k"], self.min_batch_k), self.max_k)
+        batch_probe = batch["best_k"] == 0 and self._probe_due(batch)
+        self._record_batch_choice(batch, probe=batch_probe)
+        if batch_probe:
+            batch_k = batch["probe_k"]
+        per_request_k = {req_id: min(batch_k, guard.get(req_id, self.max_k)) for req_id in ids}
+        batch_k = max(per_request_k.values())
+        self._plan_sequence += 1
+        reason = "probe" if batch_probe else batch["reason"]
+        for index, req_id in enumerate(ids):
+            self._last_decisions[req_id] = {
+                "record_type": "planned_decision", "lane": "adaptive", "plan_sequence": self._plan_sequence,
+                "hardware_profile": self.hardware_profile,  # shared reference; finish_request deep-copies it
+                "concurrency_batch_b": batch_size, "geometric_alpha_mle": alphas[index],
+                "alpha_estimator": estimators[req_id],
+                "decision_policy": "memory_guard" if req_id in guard else "batch_cost",
+                "decision_reason": decisions[req_id].reason if req_id in guard else reason,
+                "scalar_runtime_budget": per_request_k[req_id], "batch_scalar_budget": batch_k,
+                "batch_k_selected": batch_k, "batch_probe": batch_probe,
+                "memory_status": {"free_vram_mb": vram if math.isfinite(vram) else None,
+                                  "kv_cache_usage_pct": kv_pct, "guard_triggered": req_id in guard}}
+        if self.step_telemetry_path:
+            self._write_step({
+                "record_type": "step_plan", "lane": "adaptive", "plan_sequence": self._plan_sequence,
+                "concurrency_batch_b": batch_size, "batch_k_selected": batch_k, "batch_probe": batch_probe,
+                "reason": reason, "scores": {str(k): v for k, v in batch["scores"].items()},
+                "costs": {str(k): v for k, v in batch["costs"].items()},
+                "alphas": [round(a, 4) for a in alphas], "guarded": len(guard),
+                "kv_cache_usage_pct": kv_pct, "step_interval_ms": interval_ms})
+        return StepPlan(batch_k=batch_k, per_request_k=per_request_k, batch_node_count=batch_k,
+                        per_request_node_count=dict(per_request_k), per_request_decisions=decisions,
+                        plan_sequence=self._plan_sequence)
+
+    @staticmethod
+    def _batch_costed(controller) -> bool:
+        """Batch K needs a measured cost table and the shared decision alpha (else the per-request path)."""
+        profile = getattr(controller, "cost_profile", None)
+        return bool(getattr(profile, "matrix", None)) and callable(getattr(controller, "decision_alpha", None))
+
     def _select_batch_k(self, decisions: Dict[str, BudgetDecision], batch_size: int) -> Optional[dict]:
         """One K for the whole batch: argmax_K of sum_i E[tau_i(K)] / C(K, B) (None without a cost matrix)."""
         controllers = {req_id: self.adapter.get_controller(req_id) for req_id in decisions}
         first = next(iter(controllers.values()))
-        profile = getattr(first, "cost_profile", None)
-        if not bool(getattr(profile, "matrix", None)) or not callable(getattr(first, "decision_alpha", None)):
+        if not self._batch_costed(first):
             return None  # no measured cost table or another controller type: keep the per-request path
+        alphas = [controller.decision_alpha()[0] for controller in controllers.values()]
+        guarded = any(d.decision_policy == "memory_guard" for d in decisions.values())
+        return self._choose_for_batch(first, alphas, batch_size, guarded)
+
+    def _choose_for_batch(self, first, alphas: List[float], batch_size: int, guarded: bool) -> dict:
+        profile = first.cost_profile
         budgets = sorted({0} | {k for k in first.candidate_budgets if 0 < k <= self.max_k})
         costs = {k: profile.get_cost(k, batch_size) for k in budgets}
         c_ref = min(costs.values())  # K=0 is costed at C_ref(B), as in the per-request rule (noisy cells C(k,B) < C(0,B))
-        alphas = [controller.decision_alpha()[0] for controller in controllers.values()]
-        score = {k: sum(first.estimate_expected_tokens(k, a) for a in alphas) / costs[k] for k in budgets}
-        score[0] = len(alphas) / c_ref
-        best_k = 0
-        for k in budgets[1:]:
-            if score[k] >= getattr(first, 'min_speedup_ratio', 1.05) * score[0] and score[k] > score[best_k] + 1e-9:
-                best_k = k
-        guarded = any(d.decision_policy == "memory_guard" for d in decisions.values())
+        best_k, score, reason = choose_batch_k(
+            alphas, costs, self._last_batch_k, budgets=budgets, expected_tokens=first.estimate_expected_tokens,
+            min_speedup=getattr(first, 'min_speedup_ratio', 1.05), switch_margin=self.k_switch_margin)
         return {"best_k": best_k, "score": score[best_k], "score_k0": score[0], "budgets": budgets,
-                "costs": costs, "c_ref": c_ref, "controller": first, "guarded": guarded}
+                "costs": costs, "c_ref": c_ref, "controller": first, "guarded": guarded, "reason": reason,
+                "scores": score}
+
+    def _record_batch_choice(self, batch: dict, *, probe: bool) -> None:
+        """The switch margin compares against the last non-probe batch K."""
+        if not probe:
+            self._last_batch_k = batch["best_k"]
 
     def _probe_due(self, batch: dict) -> bool:
         """Counts batch-wide K=0 steps and decides whether this step may probe (sets batch['probe_k'])."""
@@ -266,6 +367,14 @@ class AdaptiveBudgetPlanner:
         self._scheduled_runtime_modes[req_id] = mode
         if not self.step_telemetry_path:
             return
+        if self.step_telemetry_mode == "compact":
+            if self._open_schedule is None or self._open_schedule["schedule_sequence"] != schedule_sequence:
+                self._emit_open_schedule()
+                self._open_schedule = {"record_type": "step_schedule", "lane": "adaptive",
+                                       "schedule_sequence": schedule_sequence, "plan_sequence": plan_sequence,
+                                       "batch_k": batch_k, "n_requests": 0, "recorded_at": time.time()}
+            self._open_schedule["n_requests"] += 1
+            return
         self._write_step({"record_type": "scheduled_budget", "request_id": req_id,
                           "lane": "adaptive", "executed_runtime_mode": "unverified",
                           "scheduled_runtime_mode": mode,
@@ -278,11 +387,22 @@ class AdaptiveBudgetPlanner:
                           "next_request_placeholder_budget": placeholder_k,
                           "executed_draft_token_count": None, "tree_execution_verified": False})
 
+    def _emit_open_schedule(self) -> None:
+        if self._open_schedule is not None:
+            record, self._open_schedule = self._open_schedule, None
+            self._write_step(record)
+
+    def _emit_open_feedback(self) -> None:
+        if self._open_feedback is not None:
+            record, self._open_feedback = self._open_feedback, None
+            self._write_step(record)
+
     def _write_step(self, record: dict) -> None:
         if not self.step_telemetry_path:
             return
         try:
-            line = json.dumps(dict(record, recorded_at=time.time()), allow_nan=False) + "\n"
+            stamped = record if "recorded_at" in record else dict(record, recorded_at=time.time())
+            line = json.dumps(stamped, allow_nan=False) + "\n"
         except ValueError:
             logger.exception("AdaptiveBudgetPlanner: step telemetry serialization failed")
             return
@@ -318,6 +438,8 @@ class AdaptiveBudgetPlanner:
 
     def close(self) -> None:
         """Flushes any pending step telemetry and closes the persistent handle."""
+        self._emit_open_schedule()
+        self._emit_open_feedback()
         self.flush()
         if self._step_fh is not None:
             try:
@@ -346,6 +468,26 @@ class AdaptiveBudgetPlanner:
         if num_drafted <= 0:
             return
         self._known_requests.add(req_id)
+        if self.step_telemetry_mode == "compact":
+            self.adapter.on_verification_completed(request_id=req_id, num_accepted=num_accepted,
+                                                   num_drafted=num_drafted)
+            if self.step_telemetry_path:
+                accepted = min(max(int(num_accepted), 0), int(num_drafted))
+                key = source.plan_sequence if source else None
+                if self._open_feedback is None or self._open_feedback["source_plan_sequence"] != key:
+                    self._emit_open_feedback()
+                    self._open_feedback = {"record_type": "step_feedback", "lane": "adaptive",
+                                           "source_plan_sequence": key,
+                                           "source_schedule_sequence": source.schedule_sequence if source else None,
+                                           "lineage_status": "attributed" if source else "unverified",
+                                           "n": 0, "drafted": 0, "accepted": 0, "tested": 0,
+                                           "recorded_at": time.time()}
+                feedback = self._open_feedback
+                feedback["n"] += 1
+                feedback["drafted"] += int(num_drafted)
+                feedback["accepted"] += accepted
+                feedback["tested"] += accepted + (1 if accepted < num_drafted else 0)
+            return
         alpha_before = (self.adapter.get_telemetry(req_id)["alpha_ema"]
                         if self.step_telemetry_path else None)
         self.adapter.on_verification_completed(
@@ -423,11 +565,11 @@ class AdaptiveBudgetPlanner:
             from pathlib import Path
             from flexsds.core.cost_model import (
                 inspect_cost_matrix_monotonicity,
-                validate_measured_profile,
+                validate_profile,
             )
             from src.proposer.controller import EmpiricalCostProfile
             raw = Path(profile_path).read_bytes()
-            data = validate_measured_profile(json.loads(raw))
+            data = validate_profile(json.loads(raw))
             matrix = {(int(key.split('_')[0][1:]), int(key.split('_')[1][1:])): value
                       for key, value in data['cost_matrix_ms'].items()}
             controller_kwargs['cost_profile'] = EmpiricalCostProfile(matrix=matrix)
@@ -467,6 +609,8 @@ class AdaptiveBudgetPlanner:
         return cls(
             adapter=AdaptiveProposerAdapter(controller_kwargs=controller_kwargs),
             k_selection=env.get("ADAPTIVE_K_SELECTION", "max_k").strip() or "max_k",
+            k_switch_margin=_parse_margin(env.get("ADAPTIVE_K_SWITCH_MARGIN", "")),
+            step_telemetry_mode=env.get("ADAPTIVE_STEP_TELEMETRY_MODE", "").strip() or None,
             probe_alpha_cap=float(raw_cap) if raw_cap else 0.80,
             max_k=int(env.get("ADAPTIVE_MAX_K", "4")),
             min_batch_k=int(env.get("ADAPTIVE_MIN_BATCH_K", "0")),
@@ -476,6 +620,32 @@ class AdaptiveBudgetPlanner:
             step_telemetry_flush_every=flush_every,
             hardware_profile=hardware_profile,
         )
+
+
+def choose_batch_k(alphas: Sequence[float], costs: Mapping[int, float], prev_k: Optional[int], *,
+                   budgets: Sequence[int], expected_tokens: Callable[[int, float], float],
+                   min_speedup: float = 1.05, switch_margin: float = DEFAULT_K_SWITCH_MARGIN
+                   ) -> Tuple[int, Dict[int, float], str]:
+    """One K for the batch: argmax_K sum_i E[tau_i(K)] / C(K, B); keep prev_k unless the best beats it by switch_margin.
+
+    K=0 is costed at C_ref(B) = min_K C(K, B). K > 0 is feasible only if it beats K=0 by min_speedup.
+    Returns (K, scores, reason) with reason "best", "hold" (prev_k kept) or "k0".
+    """
+    ordered = sorted(budgets)
+    score = {k: sum(expected_tokens(k, a) for a in alphas) / costs[k] for k in ordered}
+    score[0] = len(alphas) / min(costs.values())
+
+    def feasible(k: int) -> bool:
+        return k == 0 or score[k] >= min_speedup * score[0]
+
+    best = 0
+    for k in ordered:
+        if k > 0 and feasible(k) and score[k] > score[best] + 1e-9:
+            best = k
+    if (prev_k is not None and prev_k != best and prev_k in score and feasible(prev_k)
+            and score[best] < (1.0 + switch_margin) * score[prev_k]):
+        return prev_k, score, "hold"
+    return best, score, "k0" if best == 0 else "best"
 
 
 def _finalize_step_io(state: Dict[str, object]) -> None:
@@ -500,6 +670,19 @@ def _finalize_step_io(state: Dict[str, object]) -> None:
             except OSError:
                 pass
             state["fh"] = None
+
+
+def _parse_margin(raw: str) -> float:
+    raw = (raw or "").strip()
+    if not raw:
+        return DEFAULT_K_SWITCH_MARGIN
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"ADAPTIVE_K_SWITCH_MARGIN must be a number: {raw!r}") from exc
+    if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+        raise ValueError(f"ADAPTIVE_K_SWITCH_MARGIN must be within [0, 1]: {raw!r}")
+    return value
 
 
 def _env_flag(value: str) -> bool:

@@ -5,16 +5,13 @@ import json
 from pathlib import Path
 
 import pytest
+from tests._runtime_profiles import a10_runtime_profile
 
 from flexsds.server.local_runner import LocalServingRunner
 
 A10G_PROFILE_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "src"
-    / "flexsds"
-    / "profiles"
-    / "profile_sm_86_remote_a10g_fcda5486b12d.json"
-)
+    Path(__file__).resolve().parents[1] / "experiments" / "runs" / "flexsds_bench" / "flexsds-fast-a10-2611b" / "servers" / "A10" / "hardware_profile.json"
+)  # A10 component calibration (campaign evidence; no longer packaged)
 
 
 def _base_pair_cfg(**overrides):
@@ -37,7 +34,7 @@ def _base_pair_cfg(**overrides):
 def test_adaptive_on_and_static_matched_share_identical_v1_eager_contract():
     """AC-01: Adaptive ON và Static matched dùng chung 100% cờ V1 eager và env runner."""
     runner = LocalServingRunner()
-    on_cfg = _base_pair_cfg(enable_adaptive=True, profile_path=str(A10G_PROFILE_PATH))
+    on_cfg = _base_pair_cfg(enable_adaptive=True, profile_path=str(a10_runtime_profile()))
     static_matched_cfg = _base_pair_cfg(
         enable_adaptive=False,
         match_adaptive_runtime=True,

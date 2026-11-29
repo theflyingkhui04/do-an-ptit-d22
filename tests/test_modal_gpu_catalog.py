@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import pytest
+from tests._runtime_profiles import bootstrap
 
 from flexsds.core import calibration as cal
 from flexsds.core import cost_model as cm
@@ -167,7 +168,7 @@ def test_modal_a100_rejects_40gb_profile_on_host_and_accepts_80gb(tmp_path, monk
         measurement_mode="fast",
     )
     prof_40 = cal.build_profile(cfg_40, _fake_measured_groups("NVIDIA A100-SXM4-40GB", "sm_80"), [1])
-    cm.save_hardware_profile(prof_40, "sm_80", "a100_40gb", target_dir=tmp_path / "user")
+    cm.save_hardware_profile(bootstrap(prof_40), "sm_80", "a100_40gb", target_dir=tmp_path / "user")
     assert cm.load_profile_for_hardware(a100_hw, strict=True, target_model="t", draft_model="d") == (None, "")
 
     # An 80 GB measured profile MUST match Modal A100 (80 GB).
@@ -180,7 +181,7 @@ def test_modal_a100_rejects_40gb_profile_on_host_and_accepts_80gb(tmp_path, monk
         measurement_mode="fast",
     )
     prof_80 = cal.build_profile(cfg_80, _fake_measured_groups("NVIDIA A100-SXM4-80GB", "sm_80"), [1])
-    saved_80 = cm.save_hardware_profile(prof_80, "sm_80", "remote_a100", target_dir=tmp_path / "user")
+    saved_80 = cm.save_hardware_profile(bootstrap(prof_80), "sm_80", "remote_a100", target_dir=tmp_path / "user")
     model, name = cm.load_profile_for_hardware(a100_hw, strict=True, target_model="t", draft_model="d")
     assert model is not None
     assert name == saved_80.name
@@ -248,7 +249,10 @@ def test_bundled_a10_profile_loads_cleanly_for_modal_a10(tmp_path, monkeypatch):
         draft_model="duckhoi/qwen2.5-7b-eagle3.1-speculator",
     )
     assert model is not None
-    assert name == "profile_sm_86_remote_a10g_fcda5486b12d.json"
+    # The engine-step profile (openspec r6-step-cost-profile) wins over the component calibration of the same card.
+    assert name.startswith("profile_sm_86_remote_a10_step_")
+    assert json.loads((cm.PROFILES_DIR / name).read_text(encoding="utf-8"))["metadata"]["device"] == "NVIDIA A10"
+    assert not (cm.PROFILES_DIR / "profile_sm_86_remote_a10g_fcda5486b12d.json").exists()  # one profile per card
 
 
 def test_preflight_uses_remote_budgets_for_all_modal_gpus(monkeypatch):
@@ -520,6 +524,7 @@ def test_micro_benchmark_records_the_memory_share_in_the_calibration_config(monk
     monkeypatch.setattr(compatibility, "check_compatibility", lambda *a, **kw: report)
     monkeypatch.setattr(calibration, "run_local_group", lambda config, k, batches: seen.setdefault("config", config))
     monkeypatch.setattr(calibration, "build_profile", lambda config, groups, batches: {"models": {}})
+    monkeypatch.setattr("flexsds.core.step_profile.make_bootstrap_profile", lambda component: component)
     monkeypatch.setattr(cm, "save_hardware_profile", lambda *a, **kw: tmp_path / "p.json")
     monkeypatch.setattr(cm.FlexCostModel, "from_json", classmethod(lambda cls, path: None))
     hw = HardwareInfo("Tesla T4", "sm_75", 15000, 15000, "12.0", True)
