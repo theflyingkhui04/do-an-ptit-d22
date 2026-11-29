@@ -87,8 +87,9 @@ def run_benchmark_command(args: Any) -> int:
                 cells = camp.validate_campaign(record)
                 print(f"VALID: {len(cells)} cells, {len(cells) * camp.REPEATS * camp.NUM_REQUESTS} measured requests")
             else:
-                camp.aggregate(record)
-                print(f"Aggregated campaign {campaign_id} successfully.")
+                rows_from = getattr(args, "replace_rows_from", None)
+                camp.aggregate(record, replace_rows_from=camp.load_plan(rows_from) if rows_from else None)
+                print(f"Aggregated campaign {campaign_id}{f' with rows from {rows_from}' if rows_from else ''} successfully.")
             return 0
         except KeyboardInterrupt:
             print("Benchmark operation interrupted.")
@@ -118,6 +119,7 @@ def run_benchmark_command(args: Any) -> int:
             static_k=getattr(args, "static_k", camp.DEFAULT_STATIC_K),
             adaptive_max_k=getattr(args, "adaptive_max_k", camp.DEFAULT_ADAPTIVE_MAX_K),
             profile_dir=getattr(args, "profile_dir", None),
+            concurrencies=getattr(args, "concurrencies", None),
         )
     except ValueError as exc:
         print(f"Invalid benchmark configuration: {exc}")
