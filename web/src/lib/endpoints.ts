@@ -62,7 +62,15 @@ export function decodingLabel(decoding: Exclude<Decoding, "">, lang: Lang = "vi"
   return DECODING_LABELS_BY_LANG[lang][decoding];
 }
 
-export const GPU_SUGGESTIONS = ["NVIDIA A10", "NVIDIA L40S", "NVIDIA A100", "NVIDIA T4", "NVIDIA H100"];
+/** The GPUs `flexsds serve --gpu` accepts, named as the CLI writes them into serving_config.json. */
+export const CLI_GPUS = ["NVIDIA T4", "NVIDIA A10", "NVIDIA L40S", "NVIDIA A100"];
+
+/** Chip dropdown state for a stored note: one of CLI_GPUS, or "other" with the name kept as typed text. */
+export function gpuChoice(raw: string | null | undefined): { choice: string; other: string } {
+  const label = normalizeGpuLabel(raw ?? undefined);
+  if (!label) return { choice: "", other: "" };
+  return CLI_GPUS.includes(label) ? { choice: label, other: "" } : { choice: "other", other: label };
+}
 
 /** Suggests the next unused short alias (#1, #2, ...) for a new endpoint. */
 export function nextAlias(endpoints: Pick<Endpoint, "name">[]): string {

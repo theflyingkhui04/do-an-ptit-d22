@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  GPU_SUGGESTIONS,
+  CLI_GPUS,
   agoText,
   agoVi,
   decodingOf,
+  gpuChoice,
   nextAlias,
   notesFor,
   notesFromServingConfig,
@@ -48,12 +49,17 @@ describe("serving_config.json from the CLI", () => {
     })).toEqual({ gpu: "NVIDIA T4", decoding: "eagle31_static", draft_model: "org/e31" });
   });
 
-  it("normalizes GPU suggestions to A10, L40S, A100, and T4", () => {
-    expect(GPU_SUGGESTIONS).toContain("NVIDIA A10");
-    expect(GPU_SUGGESTIONS).toContain("NVIDIA L40S");
-    expect(GPU_SUGGESTIONS).toContain("NVIDIA A100");
-    expect(GPU_SUGGESTIONS).toContain("NVIDIA T4");
-    expect(GPU_SUGGESTIONS).not.toContain("NVIDIA A10G");
+  it("offers exactly the GPUs `flexsds serve --gpu` accepts", () => {
+    expect(CLI_GPUS).toEqual(["NVIDIA T4", "NVIDIA A10", "NVIDIA L40S", "NVIDIA A100"]);
+  });
+
+  it("maps a stored chip to a dropdown choice, keeping other names as typed text", () => {
+    expect(gpuChoice("NVIDIA A10G")).toEqual({ choice: "NVIDIA A10", other: "" });
+    expect(gpuChoice("A100")).toEqual({ choice: "NVIDIA A100", other: "" });
+    expect(gpuChoice("Remote T4")).toEqual({ choice: "NVIDIA T4", other: "" });
+    expect(gpuChoice("L4")).toEqual({ choice: "other", other: "NVIDIA L4" });
+    expect(gpuChoice("NVIDIA GeForce RTX 4090")).toEqual({ choice: "other", other: "NVIDIA GeForce RTX 4090" });
+    expect(gpuChoice(undefined)).toEqual({ choice: "", other: "" });
   });
 
   it("also reads the nested serving block and its older adaptive_enabled name", () => {
