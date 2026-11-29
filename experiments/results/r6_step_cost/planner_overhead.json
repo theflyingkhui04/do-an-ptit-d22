@@ -1,0 +1,86 @@
+{
+ "profile": "profile_sm_86_remote_a10_step_f948418d398c.json",
+ "steps": 2000,
+ "repeats": 3,
+ "python": "3.11.17",
+ "machine": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+ "rows": [
+  {
+   "batch": 1,
+   "path": "old",
+   "telemetry": "off",
+   "us_per_step": 119.2
+  },
+  {
+   "batch": 1,
+   "path": "old",
+   "telemetry": "on",
+   "us_per_step": 292.6
+  },
+  {
+   "batch": 1,
+   "path": "new",
+   "telemetry": "off",
+   "us_per_step": 36.3
+  },
+  {
+   "batch": 1,
+   "path": "new",
+   "telemetry": "on",
+   "us_per_step": 74.4
+  },
+  {
+   "batch": 8,
+   "path": "old",
+   "telemetry": "off",
+   "us_per_step": 652.1
+  },
+  {
+   "batch": 8,
+   "path": "old",
+   "telemetry": "on",
+   "us_per_step": 2014.8
+  },
+  {
+   "batch": 8,
+   "path": "new",
+   "telemetry": "off",
+   "us_per_step": 89.1
+  },
+  {
+   "batch": 8,
+   "path": "new",
+   "telemetry": "on",
+   "us_per_step": 141.6
+  },
+  {
+   "batch": 32,
+   "path": "old",
+   "telemetry": "off",
+   "us_per_step": 2476.7
+  },
+  {
+   "batch": 32,
+   "path": "old",
+   "telemetry": "on",
+   "us_per_step": 9088.1
+  },
+  {
+   "batch": 32,
+   "path": "new",
+   "telemetry": "off",
+   "us_per_step": 246.5
+  },
+  {
+   "batch": 32,
+   "path": "new",
+   "telemetry": "on",
+   "us_per_step": 348.5
+  }
+ ],
+ "new_over_old_with_telemetry": {
+  "1": 0.254,
+  "8": 0.07,
+  "32": 0.038
+ }
+}
