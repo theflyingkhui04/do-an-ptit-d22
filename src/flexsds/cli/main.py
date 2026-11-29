@@ -246,6 +246,10 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     bench_parser.add_argument("--gpus", type=str, default="all", help="Comma-separated GPUs (T4,A10,L40S,A100) or 'all'")
     bench_parser.add_argument("--workloads", type=str, default="all", help="Comma-separated workloads (W1_V3,W2,W3) or 'all'")
     bench_parser.add_argument("--lanes", type=str, default="all", help="Comma-separated lanes (vanilla,static,adaptive) or 'all'")
+    bench_parser.add_argument("--concurrencies", type=str, default=None,
+                              help="Comma-separated subset of the mode's concurrency levels (e.g. 8)")
+    bench_parser.add_argument("--replace-rows-from", type=str, default=None,
+                              help="aggregate: campaign whose rows (every lane, one card) replace the same rows")
     bench_parser.add_argument("--target", type=str, default="Qwen/Qwen2.5-7B-Instruct-AWQ", help="Target model identifier")
     bench_parser.add_argument("--draft", type=str, default="duckhoi/qwen2.5-7b-eagle3.1-speculator", help="Draft model or speculator identifier")
     bench_parser.add_argument("--draft-method", choices=["eagle", "eagle3", "draft_model"], default="eagle3", help="Speculative decoding method")
