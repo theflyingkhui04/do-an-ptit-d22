@@ -2,9 +2,10 @@
 
 Reconciled 2026-11-27 against develop e53b737 plus fix/m5-01-cli-final-fixes
 (every command run on Windows from outside the checkout). Actual parser/source wins
-over documentation. Version 0.2.5 (tag v0.2.5) or a `pip install -e .` checkout; record the
-execution Git SHA too. PyPI 0.3.4 is yanked: it is tag v0.2.4 under a mistyped
-number, with 9 commands, no `benchmark`, `--gpu {L4,T4,A10G}` defaulting to L4. Only `benchmark --json` emits JSON.
+over documentation. Version 0.3.0 (tag v0.3.0, PyPI `flexsds==0.3.0`) or a `pip install -e .`
+checkout; record the execution Git SHA too. PyPI 0.3.4 is tag v0.2.4 under a mistyped number
+(9 commands, no `benchmark`, `--gpu {L4,T4,A10G}` defaulting to L4); an unpinned install resolves
+it until it is yanked, so pin `flexsds==0.3.0`. Only `benchmark --json` emits JSON.
 
 | Command | Arguments / behavior | Effects and exits |
 |---|---|---|
@@ -61,6 +62,14 @@ grid shorter than --max-num-seqs is accepted with "Profile measured up to B=N" (
 planner uses the nearest measured batch). Launch failure
 returns 1; foreground child exits propagate. Started process/background PID/
 successful deployment is not endpoint readiness or performance evidence.
+In an interactive terminal (stdin and stdout are TTYs) the started endpoint shows a menu: Watch log /
+Realtime chat with deployed LLM / Export API config JSON (for web demo). Only the export item writes
+a secret-free JSON (default ./serving_config.json: endpoint, served_model, target_model, draft_model,
+draft_method, eagle_version, enable_adaptive, target_gpu, hardware.device_name = NVIDIA T4/A10/L40S/A100
+on Modal, the local GPU name otherwise). The web console imports it under Edit endpoint -> Import
+serving_config.json to fill display-only notes (chip, decoding, target, draft); they never change a
+measurement. Without a TTY (agents, pipes) there is no menu and no file: tell the user to export from
+their own terminal or pick the notes by hand. CLI endpoints have no API key.
 ADAPTIVE_ENABLE_VRAM_GUARD controls runtime speculative budgets separately.
 
 ## Backend details

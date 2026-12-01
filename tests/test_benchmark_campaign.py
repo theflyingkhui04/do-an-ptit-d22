@@ -285,8 +285,9 @@ def _make_valid_campaign(tmp_path, monkeypatch, *, campaign_id, gpus, concurrenc
     finally:
         packed.cleanup()
     record = camp.plan(campaign_id, commit, mode="fast", gpus=gpus, workloads=("W2",), lanes_list=lanes_list)
-    record["concurrencies"] = [concurrency]
-    record["cells"] = [c for c in record["cells"] if c["concurrency"] == concurrency]
+    levels = list(concurrency) if isinstance(concurrency, tuple) else [concurrency]
+    record["concurrencies"] = levels
+    record["cells"] = [c for c in record["cells"] if c["concurrency"] in levels]
     plan_root = tmp_path / "runs"
     monkeypatch.setattr(camp, "ROOT", tmp_path)
     camp.save_plan(record, plan_root=plan_root)
@@ -304,7 +305,7 @@ def _make_valid_campaign(tmp_path, monkeypatch, *, campaign_id, gpus, concurrenc
         server_run_id = f"srv-{gpu}-{lane}"
         receipt = {"gpu": gpu, "lane": lane, "server_run_id": server_run_id, "bench_run_id": attempt_id,
                    "call_id": f"fc-{gpu}", "commit": commit,
-                   "cell": {"workload": "W2", "concurrency": concurrency, "repeats": 5, "num_requests": 32}}
+                   "cell": {"workload": "W2", "concurrency": cell["concurrency"], "repeats": 5, "num_requests": 32}}
         server_env = {
             "gpu": gpu_device[gpu], "gpu_uuid": f"GPU-{gpu}", "requested_gpu": gpu,
             "modal_gpu": lanes.modal_gpu_resource(gpu), "driver_version": "610.57.04",
@@ -325,13 +326,13 @@ def _make_valid_campaign(tmp_path, monkeypatch, *, campaign_id, gpus, concurrenc
             offset = ((repeat - 1) * (32 % len(corpus))) % len(corpus) if repeat else 0
             start, end = f"2026-11-25T00:0{repeat}:00+00:00", f"2026-11-25T00:0{repeat}:40+00:00"
             if repeat:
-                samples.append({"ts_utc": f"2026-11-25T00:0{repeat}:20+00:00", "running": float(concurrency),
+                samples.append({"ts_utc": f"2026-11-25T00:0{repeat}:20+00:00", "running": float(cell["concurrency"]),
                                 "waiting": 0.0, "used_mb": 9000.0})
             for req_idx in range(3 if repeat == 0 else 32):
                 sample_index = (req_idx + offset) % len(corpus)
                 req = corpus[sample_index]["request"]
                 row = {
-                    "experiment_id": attempt_id, "lane": lane, "workload": "W2", "concurrency": concurrency,
+                    "experiment_id": attempt_id, "lane": lane, "workload": "W2", "concurrency": cell["concurrency"],
                     "phase": phase, "repeat_id": f"r{repeat:03}" if repeat else None,
                     "request_id": f"{attempt_id}-{repeat}-{req_idx}", "request_index": req_idx, "commit": commit,
                     "server_run_id": server_run_id, "server_instance_id": instance, "sample_policy": "cycle-rotate",
@@ -1177,3 +1178,100 @@ def test_status_hides_a_failed_attempt_once_the_cell_has_a_valid_one(tmp_path, m
     assert camp.selected_attempt(record, cell, plan_root) == second
     assert not any("T4__static__W2__c1" in l for l in lines[1:])
     assert any(l.strip().startswith("T4__vanilla__W2__c8.a002") and "failed:server" in l for l in lines)
+
+
+# --- Row re-measure (29/11): two missing A100 rows measured again, each row on one card ---------------------
+
+def test_plan_limits_the_concurrency_levels_to_a_subset_of_the_mode():
+    from experiments import run_benchmark_campaign as camp
+    record = camp.plan("rows", "a" * 40, mode="fast", gpus="A100", workloads="W1_V3,W3", concurrencies="8")
+    assert record["concurrencies"] == [8]
+    assert sorted(c["key"] for c in record["cells"]) == sorted(
+        f"A100__{lane}__{w}__c8" for lane in ("vanilla", "static", "adaptive") for w in ("W1_V3", "W3"))
+    assert camp.plan("all", "a" * 40, mode="fast", gpus="A100", workloads="W2")["concurrencies"] == [1, 8, 32]
+    with pytest.raises(ValueError, match="concurrenc"):
+        camp.plan("bad", "a" * 40, mode="fast", gpus="A100", workloads="W2", concurrencies="4")
+
+
+def _a100_campaigns(tmp_path, monkeypatch):
+    """Base campaign with rows W2 c1 and c8 on card A; its c8 row mixes cards. Replacement row W2 c8 on card C."""
+    base_tpot = {("A100", "vanilla"): 10.0, ("A100", "static"): 8.0, ("A100", "adaptive"): 6.0}
+    row_tpot = {("A100", "vanilla"): 12.0, ("A100", "static"): 9.0, ("A100", "adaptive"): 7.5}
+    device = {"A100": "NVIDIA A100-SXM4-80GB"}
+    from experiments import run_benchmark_campaign as camp
+    repo_root = camp.ROOT  # the helper points ROOT at tmp_path; the second campaign snapshots the repo again
+    base, plan_root = _make_valid_campaign(tmp_path, monkeypatch, campaign_id="base", gpus=("A100",),
+                                           concurrency=(1, 8), tpot_map=base_tpot, gpu_device=device)
+    monkeypatch.setattr(camp, "ROOT", repo_root)
+    rows, _ = _make_valid_campaign(tmp_path, monkeypatch, campaign_id="rows", gpus=("A100",),
+                                   concurrency=8, tpot_map=row_tpot, gpu_device=device)
+    base_static_c8 = next(c for c in base["cells"] if c["lane"] == "static" and c["concurrency"] == 8)
+    _edit_json(camp.attempts(base, base_static_c8, plan_root=plan_root)[0] / "server_env.json", gpu_uuid="GPU-B")
+    for cell in rows["cells"]:
+        _edit_json(camp.attempts(rows, cell, plan_root=plan_root)[0] / "server_env.json", gpu_uuid="GPU-C")
+    return base, rows, plan_root
+
+
+def test_aggregate_takes_replaced_rows_from_the_campaign_that_measured_them_on_one_card(tmp_path, monkeypatch):
+    from experiments import run_benchmark_campaign as camp
+    base, rows, plan_root = _a100_campaigns(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="more than one card"):
+        camp.validate_campaign(base, plan_root=plan_root)
+
+    result = camp.aggregate(base, plan_root=plan_root, destination=tmp_path / "s.json",
+                            report_destination=tmp_path / "r.md", replace_rows_from=rows)
+    by_row_lane = {(r["concurrency"], r["lane"]): r for r in result["cells"]}
+    assert len(by_row_lane) == 6
+    assert by_row_lane[(1, "static")]["attempt_id"].startswith("base-")
+    assert all(by_row_lane[(8, lane)]["attempt_id"].startswith("rows-") for lane in ("vanilla", "static", "adaptive"))
+    assert by_row_lane[(8, "adaptive")]["speedup_vs_vanilla"] == pytest.approx(12.0 / 7.5)
+    assert by_row_lane[(1, "adaptive")]["speedup_vs_vanilla"] == pytest.approx(10.0 / 6.0)
+    assert result["card_rule"] == "one card per row"
+    assert result["row_cards"] == {"A100 W2 c1": {"campaign": "base", "gpu_uuid": "GPU-A100"},
+                                   "A100 W2 c8": {"campaign": "rows", "gpu_uuid": "GPU-C"}}
+    report = (tmp_path / "r.md").read_text(encoding="utf-8")
+    assert "one card per row" in report and "GPU-C" in report and "rows" in report
+
+
+def test_row_replacement_still_needs_one_card_inside_the_replacing_campaign(tmp_path, monkeypatch):
+    from experiments import run_benchmark_campaign as camp
+    base, rows, plan_root = _a100_campaigns(tmp_path, monkeypatch)
+    cell = next(c for c in rows["cells"] if c["lane"] == "adaptive")
+    _edit_json(camp.attempts(rows, cell, plan_root=plan_root)[0] / "server_env.json", gpu_uuid="GPU-D")
+    with pytest.raises(ValueError, match="more than one card"):
+        camp.aggregate(base, plan_root=plan_root, destination=tmp_path / "s.json",
+                       report_destination=tmp_path / "r.md", replace_rows_from=rows)
+
+
+def test_row_replacement_refuses_another_contract_or_an_incomplete_row(tmp_path, monkeypatch):
+    from experiments import run_benchmark_campaign as camp
+    base, rows, plan_root = _a100_campaigns(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="static_k"):
+        camp.aggregate(base, plan_root=plan_root, destination=tmp_path / "s.json",
+                       report_destination=tmp_path / "r.md", replace_rows_from={**rows, "static_k": 2})
+    no_adaptive = {**rows, "cells": [c for c in rows["cells"] if c["lane"] != "adaptive"]}
+    with pytest.raises(ValueError, match="every lane"):
+        camp.aggregate(base, plan_root=plan_root, destination=tmp_path / "s.json",
+                       report_destination=tmp_path / "r.md", replace_rows_from=no_adaptive)
+
+
+def test_benchmark_cli_passes_concurrencies_and_replacement_rows(monkeypatch):
+    from types import SimpleNamespace
+    from experiments import run_benchmark_campaign as camp
+    from flexsds.cli import benchmark as bench_cli
+    from flexsds.cli.main import parse_args
+
+    args = parse_args(["benchmark", "aggregate", "--campaign-id", "base", "--replace-rows-from", "rows"])
+    seen = {}
+    monkeypatch.setattr(camp, "load_plan", lambda cid: {"campaign_id": cid})
+    monkeypatch.setattr(camp, "aggregate", lambda record, **kw: seen.update(record=record, **kw))
+    assert bench_cli.run_benchmark_command(args) == 0
+    assert seen["record"] == {"campaign_id": "base"} and seen["replace_rows_from"] == {"campaign_id": "rows"}
+
+    planned = {}
+    monkeypatch.setattr(camp, "plan", lambda cid, sha, **kw: planned.update(kw) or {"campaign_id": cid, "cells": []})
+    monkeypatch.setattr(camp, "format_plan_overview", lambda record: "")
+    plan_args = parse_args(["benchmark", "plan", "--mode", "fast", "--gpus", "A100", "--concurrencies", "8",
+                            "--execution-sha", "a" * 40])
+    assert bench_cli.run_benchmark_command(plan_args) == 0
+    assert planned["concurrencies"] == "8"

@@ -44,6 +44,20 @@ def check_gpu(gpu: str, device_name: str) -> None:
         raise WrongGpu(f"WrongGpu: {gpu} must be measured on its exact card, got {device_name}")
 
 
+def check_profile_card(gpu: str, cells: list[dict[str, Any]], device_name: str, profile_text: str | None) -> None:
+    """Adaptive cells run only on the exact card their hardware profile was measured on.
+
+    When that card belongs to this tier but differs from the one handed out (A100-SXM4-80GB profile,
+    A100 80GB PCIe container), it is a wrong card: Modal is asked again before anything starts. A profile
+    of another tier (A10G for A10) can never match, so it stays a per-cell failed:profile.
+    """
+    if not profile_text or not any(cell["lane"] == "adaptive" for cell in cells):
+        return
+    profile_device = str(json.loads(profile_text).get("metadata", {}).get("device") or "")
+    if profile_device and profile_device != device_name and device_matches_exactly(gpu, profile_device):
+        raise WrongGpu(f"WrongGpu: the {gpu} adaptive profile was measured on {profile_device}, got {device_name}")
+
+
 def parse_vllm_metrics(text: str) -> tuple[float, float]:
     """Sum of vllm:num_requests_running and vllm:num_requests_waiting over all label sets."""
     running = waiting = 0.0

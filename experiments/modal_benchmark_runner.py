@@ -172,6 +172,7 @@ def _gpu_main(gpu: str, record_json: str, cells_json: str, profile_text: str | N
     driver = driver_raw.decode() if isinstance(driver_raw, bytes) else str(driver_raw)
     try:
         sess.check_gpu(gpu, device)
+        sess.check_profile_card(gpu, cells, device, profile_text)
     except sess.WrongGpu as exc:
         return {"stopped": str(exc), "gpu_name": device}
 
