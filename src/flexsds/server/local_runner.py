@@ -315,6 +315,8 @@ class LocalServingRunner:
                 "ADAPTIVE_STEP_TELEMETRY_MODE",
                 "ADAPTIVE_STARTUP_TELEMETRY_PATH",
                 "ADAPTIVE_CONTROLLER_KWARGS",
+                "ADAPTIVE_LINEAGE_STEP_EVENTS",
+                "ADAPTIVE_COST_CORRECTION",
             ):
                 env.pop(leaked, None)
             if match_adaptive_runtime:

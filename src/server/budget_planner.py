@@ -18,6 +18,7 @@ from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, 
 
 from src.proposer.adapter import AdaptiveProposerAdapter
 from src.proposer.controller import BudgetDecision
+from src.server.step_cost_correction import StepCostCorrector
 
 # Free VRAM value passed to the controller when no reading is available,
 # so the VRAM guard never fires on a missing signal.
@@ -45,6 +46,8 @@ class StepPlan:
 DEFAULT_K_SWITCH_MARGIN = 0.05  # keep the batch K unless another K scores at least 5 % higher
 STEP_TELEMETRY_MODES = frozenset({"compact", "full"})
 DEFAULT_STEP_TELEMETRY_MODE = "compact"  # one record per step; "full" keeps the per-request records
+COST_CORRECTION_MODES = frozenset({"online", "off"})  # online: scale C(K, B) by measured step durations
+COST_SNAPSHOT_EVERY = 512  # plans between two cost_correction telemetry records
 
 
 class AdaptiveBudgetPlanner:
@@ -65,7 +68,11 @@ class AdaptiveBudgetPlanner:
         probe_alpha_cap: float = 0.80,
         k_switch_margin: float = DEFAULT_K_SWITCH_MARGIN,
         step_telemetry_mode: Optional[str] = None,
+        cost_correction: str = "online",
+        strict: bool = False,
     ):
+        if cost_correction not in COST_CORRECTION_MODES:
+            raise ValueError(f"cost_correction must be one of {sorted(COST_CORRECTION_MODES)}: {cost_correction!r}")
         if k_selection not in K_SELECTION_MODES:
             raise ValueError(f"k_selection must be one of {sorted(K_SELECTION_MODES)}: {k_selection!r}")
         if (
@@ -120,6 +127,13 @@ class AdaptiveBudgetPlanner:
         profile = self.adapter.controller_kwargs.get("cost_profile")
         if k_selection == "batch" and bool(getattr(profile, "matrix", None)):
             self.adapter.controller_kwargs["probe_interval"] = 0
+        self.cost_correction = cost_correction
+        # Ratios are grouped by the table row a batch size is costed with (design §6.3a).
+        grid = sorted({b for (_, b) in profile.matrix}) if bool(getattr(profile, "matrix", None)) else None
+        self._corrector: Optional[StepCostCorrector] = (
+            StepCostCorrector(grid=grid) if cost_correction == "online" else None)
+        self._strict = bool(strict)
+        self._cost_profile = None  # step-cost table of the last batch choice; record_step_done reads it
         self._step_buffer: List[str] = []
         self._step_fh = None
         self._step_io_state: Dict[str, object] = {"fh": None, "buf": self._step_buffer, "path": step_telemetry_path}
@@ -237,6 +251,8 @@ class AdaptiveBudgetPlanner:
                           batch_probe=batch_probe)
             self._last_decisions[req_id] = record
             self._write_step(record)
+        if batch is not None:
+            self._maybe_write_cost_snapshot()
         return StepPlan(batch_k=batch_k, per_request_k=per_request_k,
                         batch_node_count=batch_node_count, per_request_node_count=nodes,
                         per_request_decisions=decisions, plan_sequence=self._plan_sequence)
@@ -296,8 +312,11 @@ class AdaptiveBudgetPlanner:
                 "concurrency_batch_b": batch_size, "batch_k_selected": batch_k, "batch_probe": batch_probe,
                 "reason": reason, "scores": {str(k): v for k, v in batch["scores"].items()},
                 "costs": {str(k): v for k, v in batch["costs"].items()},
+                "table_costs": {str(k): v for k, v in batch["table_costs"].items()},
+                "cost_factors": {str(k): f for k, f in batch["factors"].items()},
                 "alphas": [round(a, 4) for a in alphas], "guarded": len(guard),
                 "kv_cache_usage_pct": kv_pct, "step_interval_ms": interval_ms})
+        self._maybe_write_cost_snapshot()
         return StepPlan(batch_k=batch_k, per_request_k=per_request_k, batch_node_count=batch_k,
                         per_request_node_count=dict(per_request_k), per_request_decisions=decisions,
                         plan_sequence=self._plan_sequence)
@@ -321,14 +340,45 @@ class AdaptiveBudgetPlanner:
     def _choose_for_batch(self, first, alphas: List[float], batch_size: int, guarded: bool) -> dict:
         profile = first.cost_profile
         budgets = sorted({0} | {k for k in first.candidate_budgets if 0 < k <= self.max_k})
-        costs = {k: profile.get_cost(k, batch_size) for k in budgets}
+        table = {k: profile.get_cost(k, batch_size) for k in budgets}
+        self._cost_profile = profile
+        costs, factors = self._corrected_costs(table, batch_size)
         c_ref = min(costs.values())  # K=0 is costed at C_ref(B), as in the per-request rule (noisy cells C(k,B) < C(0,B))
         best_k, score, reason = choose_batch_k(
             alphas, costs, self._last_batch_k, budgets=budgets, expected_tokens=first.estimate_expected_tokens,
             min_speedup=getattr(first, 'min_speedup_ratio', 1.05), switch_margin=self.k_switch_margin)
         return {"best_k": best_k, "score": score[best_k], "score_k0": score[0], "budgets": budgets,
                 "costs": costs, "c_ref": c_ref, "controller": first, "guarded": guarded, "reason": reason,
-                "scores": score}
+                "scores": score, "table_costs": table, "table_c_ref": min(table.values()), "factors": factors}
+
+    def _corrected_costs(self, table: Dict[int, float], batch_size: int
+                         ) -> Tuple[Dict[int, float], Dict[int, Optional[float]]]:
+        """Table costs scaled by the online correction; the table itself when correction is off or fails."""
+        unchanged = (dict(table), {k: None for k in table})
+        if self._corrector is None:
+            return unchanged
+        try:
+            return self._corrector.correct(table, batch_size)
+        except Exception:
+            if self._strict:
+                raise
+            logger.exception("AdaptiveBudgetPlanner: step-cost correction failed; using the table")
+            return unchanged
+
+    def record_step_done(self, k: int, batch_size: int, duration_ms: float, prefill_tokens: int) -> bool:
+        """One finished step for the online correction; False when it is off, before any choice, or filtered."""
+        if self._corrector is None or self._cost_profile is None:
+            return False
+        try:
+            table_ms = self._cost_profile.get_cost(int(k), int(batch_size))
+        except (KeyError, ValueError):
+            table_ms = float("nan")  # no table cell for this K: counted as rejected_table
+        return self._corrector.observe(int(k), int(batch_size), table_ms, float(duration_ms), int(prefill_tokens))
+
+    def _maybe_write_cost_snapshot(self) -> None:
+        if self._corrector is not None and self.step_telemetry_path and self._plan_sequence % COST_SNAPSHOT_EVERY == 0:
+            self._write_step({"record_type": "cost_correction", "lane": "adaptive",
+                              "plan_sequence": self._plan_sequence, **self._corrector.snapshot()})
 
     def _record_batch_choice(self, batch: dict, *, probe: bool) -> None:
         """The switch margin compares against the last non-probe batch K."""
@@ -342,10 +392,13 @@ class AdaptiveBudgetPlanner:
         self._batch_fallback_steps = min(self._batch_fallback_steps + 1, self._batch_probe_interval)
         if self._batch_fallback_steps < self._batch_probe_interval:
             return False
+        # Probe feasibility uses the uncorrected table: with corrected costs a K>=1 that turned out dear (long
+        # contexts) would never be probed again, and its correction factor could never recover.
+        table, table_ref = batch.get("table_costs", batch["costs"]), batch.get("table_c_ref", batch["c_ref"])
         feasible = [
             (star, k)
             for k in batch["budgets"][1:]
-            if (star := batch["controller"].solve_break_even_alpha(k, batch["costs"][k] / batch["c_ref"])) is not None
+            if (star := batch["controller"].solve_break_even_alpha(k, table[k] / table_ref)) is not None
             and star <= self._probe_alpha_cap
         ]
         if not feasible:
@@ -611,6 +664,8 @@ class AdaptiveBudgetPlanner:
             k_selection=env.get("ADAPTIVE_K_SELECTION", "max_k").strip() or "max_k",
             k_switch_margin=_parse_margin(env.get("ADAPTIVE_K_SWITCH_MARGIN", "")),
             step_telemetry_mode=env.get("ADAPTIVE_STEP_TELEMETRY_MODE", "").strip() or None,
+            cost_correction=env.get("ADAPTIVE_COST_CORRECTION", "").strip().lower() or "online",
+            strict=_env_flag(env.get("ADAPTIVE_STRICT", "0")),
             probe_alpha_cap=float(raw_cap) if raw_cap else 0.80,
             max_k=int(env.get("ADAPTIVE_MAX_K", "4")),
             min_batch_k=int(env.get("ADAPTIVE_MIN_BATCH_K", "0")),

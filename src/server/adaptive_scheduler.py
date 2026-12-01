@@ -18,6 +18,7 @@ speculative config to set ``num_speculative_tokens_per_batch_size`` so that
 from __future__ import annotations
 
 import os
+import time
 from typing import Optional
 
 from vllm.logger import init_logger
@@ -30,6 +31,15 @@ from experiments.protocol_b_boundary_observer import observe as _pb279_observe
 from experiments.protocol_b_boundary_observer import control_producer as _pb177_control
 
 logger = init_logger(__name__)
+
+STEP_META_HORIZON = 8  # schedule steps a step's timing metadata may wait for its output
+
+
+def scheduled_prefill_tokens(scheduler_output) -> int:
+    """Prompt tokens of a step: everything a request schedules beyond its 1 + draft tokens of decoding."""
+    scheduled = getattr(scheduler_output, "num_scheduled_tokens", None) or {}
+    spec = getattr(scheduler_output, "scheduled_spec_decode_tokens", None) or {}
+    return sum(max(0, int(n) - 1 - len(spec.get(rid, ()))) for rid, n in scheduled.items())
 
 
 class AdaptiveAsyncScheduler(AsyncScheduler):
@@ -47,6 +57,11 @@ class AdaptiveAsyncScheduler(AsyncScheduler):
         self._lineage_registration = registration
         self._lineage = registration.ledger
         self._retiring = None
+        # Online step-cost correction: each step is timed when its output arrives (design §6.1).
+        self._clock = time.perf_counter
+        self._plan_batch_size = 0
+        self._step_meta: dict = {}  # id(scheduler_output) -> (B, K, prefill tokens, schedule sequence)
+        self._last_output_time: Optional[float] = None
         observe("scheduler_initialized", registration=registration,
                 scheduler_class=f"{type(self).__module__}.{type(self).__name__}")
 
@@ -70,6 +85,7 @@ class AdaptiveAsyncScheduler(AsyncScheduler):
 
     def schedule(self, *args, **kwargs):
         self._schedule_sequence += 1
+        self._plan_batch_size = len(self.running)  # the B the planner looks the step cost up with
         try:
             decode_ids = [r.request_id for r in self.running if not r.is_prefill_chunk]
             self._plan = self._planner.plan_step(
@@ -123,8 +139,39 @@ class AdaptiveAsyncScheduler(AsyncScheduler):
                 raise
             logger.exception("AdaptiveAsyncScheduler: lineage registration failed")
         _pb279_observe("early_schedule", self, scheduler_output)
+        self._remember_step(scheduler_output)
+
+    def _remember_step(self, scheduler_output) -> None:
+        """Keep (B, K, prefill tokens) of this step until its output arrives; drop entries never retired."""
+        try:
+            self._step_meta[id(scheduler_output)] = (
+                self._plan_batch_size, int(scheduler_output.num_spec_tokens_to_schedule),
+                scheduled_prefill_tokens(scheduler_output), self._schedule_sequence)
+            cutoff = self._schedule_sequence - STEP_META_HORIZON
+            for key in [key for key, meta in self._step_meta.items() if meta[3] < cutoff]:
+                del self._step_meta[key]
+        except Exception:
+            if _env_flag(os.environ.get("ADAPTIVE_STRICT", "0")):
+                raise
+            logger.exception("AdaptiveAsyncScheduler: step timing metadata failed")
+
+    def _report_step_done(self, scheduler_output) -> None:
+        """Time this output against the previous one and give the step to the online cost correction."""
+        now = self._clock()
+        meta = self._step_meta.pop(id(scheduler_output), None)
+        last, self._last_output_time = self._last_output_time, now
+        if meta is None or last is None:
+            return
+        batch_size, k, prefill, _ = meta
+        try:
+            self._planner.record_step_done(k, batch_size, (now - last) * 1000.0, prefill)
+        except Exception:
+            if _env_flag(os.environ.get("ADAPTIVE_STRICT", "0")):
+                raise
+            logger.exception("AdaptiveAsyncScheduler: step-cost correction sample failed")
 
     def update_from_output(self, scheduler_output, model_runner_output):
+        self._report_step_done(scheduler_output)
         previous = self._retiring
         # Upstream may deliver stale statistics after preemption. Preserve them
         # upstream, but do not adapt from a discarded execution incarnation.

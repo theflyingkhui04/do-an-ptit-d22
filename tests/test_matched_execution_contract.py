@@ -104,6 +104,8 @@ def test_setup_environment_strips_leaked_shell_vars_for_off_modes(monkeypatch):
     monkeypatch.setenv("ADAPTIVE_STEP_TELEMETRY_PATH", "/tmp/steps.jsonl")
     monkeypatch.setenv("ADAPTIVE_STARTUP_TELEMETRY_PATH", "/tmp/lineage.jsonl")
     monkeypatch.setenv("ADAPTIVE_CONTROLLER_KWARGS", '{"initial_alpha": 0.5}')
+    monkeypatch.setenv("ADAPTIVE_LINEAGE_STEP_EVENTS", "1")
+    monkeypatch.setenv("ADAPTIVE_COST_CORRECTION", "off")
 
     default_env = runner.setup_environment({"serving": {"enable_adaptive": False}})
     for var in (
@@ -113,6 +115,8 @@ def test_setup_environment_strips_leaked_shell_vars_for_off_modes(monkeypatch):
         "ADAPTIVE_STEP_TELEMETRY_PATH",
         "ADAPTIVE_STARTUP_TELEMETRY_PATH",
         "ADAPTIVE_CONTROLLER_KWARGS",
+        "ADAPTIVE_LINEAGE_STEP_EVENTS",
+        "ADAPTIVE_COST_CORRECTION",
     ):
         assert var not in default_env
 
@@ -126,6 +130,8 @@ def test_setup_environment_strips_leaked_shell_vars_for_off_modes(monkeypatch):
         "ADAPTIVE_STEP_TELEMETRY_PATH",
         "ADAPTIVE_STARTUP_TELEMETRY_PATH",
         "ADAPTIVE_CONTROLLER_KWARGS",
+        "ADAPTIVE_LINEAGE_STEP_EVENTS",
+        "ADAPTIVE_COST_CORRECTION",
     ):
         assert var not in matched_env
 
