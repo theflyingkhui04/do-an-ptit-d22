@@ -1,4 +1,5 @@
 """Opt-in, best-effort startup observations; never used for authorization."""
+import functools
 import json
 import multiprocessing
 import os
@@ -10,6 +11,16 @@ from weakref import WeakKeyDictionary
 _lock = RLock()
 _attempts = WeakKeyDictionary()
 _generations = WeakKeyDictionary()
+
+# Per-step (`draft_produced`) and per-request (`request_cleanup`) events are written only when this is set:
+# opening and closing the file every step costs about 2.6 % TPOT on A10 when it lives on a network volume.
+STEP_EVENTS_ENV = "ADAPTIVE_LINEAGE_STEP_EVENTS"
+
+
+@functools.lru_cache(maxsize=1)
+def step_events_enabled() -> bool:
+    """True when ADAPTIVE_LINEAGE_STEP_EVENTS is 1/true/yes (read once per process)."""
+    return os.environ.get(STEP_EVENTS_ENV, "").strip().lower() in {"1", "true", "yes"}
 
 
 def observe(event, *, attempt=None, registration=None, **fields):

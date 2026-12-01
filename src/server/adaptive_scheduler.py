@@ -25,7 +25,7 @@ from vllm.v1.core.sched.async_scheduler import AsyncScheduler
 
 from src.server.budget_planner import AdaptiveBudgetPlanner, StepPlan, _env_flag
 from src.server.lineage import require_lineage_executor, release_ledger
-from src.server.lineage_diagnostics import observe
+from src.server.lineage_diagnostics import observe, step_events_enabled
 from experiments.protocol_b_boundary_observer import observe as _pb279_observe
 from experiments.protocol_b_boundary_observer import control_producer as _pb177_control
 
@@ -197,10 +197,11 @@ class AdaptiveAsyncScheduler(AsyncScheduler):
             self._plan.per_request_k.pop(request.request_id, None)
             self._plan.per_request_node_count.pop(request.request_id, None)
             self._plan.per_request_decisions.pop(request.request_id, None)
-            observe("request_cleanup", registration=self._lineage_registration,
-                    request_id=request.request_id,
-                    active_sessions=self._planner.adapter.active_request_count,
-                    active_lineage=len(self._lineage.active))
+            if step_events_enabled():  # one record per finished request: opt-in (ADAPTIVE_LINEAGE_STEP_EVENTS)
+                observe("request_cleanup", registration=self._lineage_registration,
+                        request_id=request.request_id,
+                        active_sessions=self._planner.adapter.active_request_count,
+                        active_lineage=len(self._lineage.active))
         return super()._free_request(request, *args, **kwargs)
 
     def shutdown(self):

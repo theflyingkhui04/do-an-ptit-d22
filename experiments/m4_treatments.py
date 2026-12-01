@@ -72,5 +72,7 @@ def runtime_env(name: str, directory: Path) -> dict[str, str]:
                    ADAPTIVE_STRICT="1", ADAPTIVE_CONTROLLER_KWARGS='{"history_limit":4096}',
                    ADAPTIVE_TELEMETRY_PATH=str(directory / "requests.jsonl"),
                    ADAPTIVE_STEP_TELEMETRY_PATH=str(directory / "steps.jsonl"),
-                   ADAPTIVE_STARTUP_TELEMETRY_PATH=str(directory / "lineage.jsonl"))
+                   ADAPTIVE_STARTUP_TELEMETRY_PATH=str(directory / "lineage.jsonl"),
+                   # m4_readiness / run_m4_colab_campaign read draft_produced and request_cleanup (opt-in)
+                   ADAPTIVE_LINEAGE_STEP_EVENTS="1")
     return env
