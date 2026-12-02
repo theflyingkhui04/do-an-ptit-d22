@@ -49,22 +49,6 @@ def test_profile_grid_rejected(change):
     with pytest.raises(ValueError): validate_profile(p, SHA)
 
 
-def test_a100_mapping_cannot_silently_use_l4(tmp_path, monkeypatch):
-    from src.flexsds.core import cost_model
-    from experiments.m4_cost_profiler import classify_hardware
-    assert classify_hardware("NVIDIA A100-SXM4-40GB", [8, 0], "A100")["canonical_hardware"] is True
-    # Name tokenization must support real A100 SKU names, not just the bare word.
-    monkeypatch.setattr(cost_model, "PROFILES_DIR", tmp_path)
-    with pytest.raises(FileNotFoundError, match="profile_sm80"):
-        cost_model.load_profile_for_hardware(SimpleNamespace(sm_architecture="sm_80"))
-    (tmp_path / "profile_sm80.json").write_text('{}')
-    with pytest.raises(ValueError, match="Malformed"):
-        cost_model.load_profile_for_hardware(SimpleNamespace(sm_architecture="sm_80"))
-    (tmp_path / "profile_sm80.json").write_text(json.dumps(synthetic_profile()))
-    model, name = cost_model.load_profile_for_hardware(SimpleNamespace(sm_architecture="sm_80"))
-    assert name == "profile_sm80.json" and model.get_step_cost(4, 32) == 5
-
-
 def test_orchestrator_hardware_probe_is_process_isolated(monkeypatch):
     import experiments.m4_a100_profile as module
     calls = []

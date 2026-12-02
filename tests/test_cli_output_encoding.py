@@ -106,10 +106,11 @@ def test_no_truecolor_uses_plain_ascii(monkeypatch, hardware, tty, no_color, ter
       "duckhoi/qwen2.5-7b-eagle3.1-speculator", "--backend", "local", "--no-adaptive", "--dry-run"],
      "Dry-run execution command:"),
 ])
-def test_command_completes_on_cp1252(monkeypatch, hardware, args, expected):
+def test_command_completes_on_cp1252(monkeypatch, args, expected):
     sink = EncodedStream()
     monkeypatch.setattr(cli.sys, "stdout", sink)
-    monkeypatch.setattr(cli, "detect_hardware", lambda: hardware)
+    # a card with a packaged measured profile, so `profile` links it and the static dry-run is allowed
+    monkeypatch.setattr(cli, "detect_hardware", lambda: HardwareInfo("NVIDIA A10", "sm_86", 23028, 22000, "12.4", True))
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: pytest.fail("Server launched"))
     assert cli.main(args) == 0
     assert expected in sink.getvalue()

@@ -1,9 +1,10 @@
 """Unit tests for AdaptiveProposerAdapter and ProposalOutput."""
 import pytest
 from src.proposer.adapter import AdaptiveProposerAdapter, ProposalOutput
+from tests._cost_tables import k3_profile
 
 def test_adapter_initialization():
-    adapter = AdaptiveProposerAdapter()
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"cost_profile": k3_profile()})
     assert adapter.active_request_count == 0
 
 def test_proposal_output_structure():
@@ -19,7 +20,7 @@ def test_proposal_output_structure():
 
 
 def test_propose_with_active_draft():
-    adapter = AdaptiveProposerAdapter()
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"cost_profile": k3_profile()})
     req_id = "req_001"
 
     # Mock draft generator sinh đúng k tokens
@@ -35,7 +36,7 @@ def test_propose_with_active_draft():
 
 def test_propose_fallback_skips_draft_generator():
     adapter = AdaptiveProposerAdapter(
-        controller_kwargs={"initial_alpha": 0.40, "fallback_threshold": 0.65}
+        controller_kwargs={"initial_alpha": 0.40, "fallback_threshold": 0.65, "cost_profile": k3_profile()}
     )
     req_id = "req_fallback"
 
@@ -54,7 +55,7 @@ def test_propose_fallback_skips_draft_generator():
 
 
 def test_simulation_decoding_loop():
-    adapter = AdaptiveProposerAdapter(controller_kwargs={"fallback_threshold": 0.65})
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"fallback_threshold": 0.65, "cost_profile": k3_profile()})
     req_id = "req_sim_loop"
     adapter.start_request(req_id, initial_alpha=0.9)
 
@@ -64,8 +65,10 @@ def test_simulation_decoding_loop():
         assert out.budget_k > 0
         adapter.on_verification_completed(req_id, num_accepted=out.budget_k, num_drafted=out.budget_k)
 
-    # Bước 4..6: alpha tụt dốc (0/3 đúng như W3) -> adapter nhận diện và chuyển về k=0
-    for _ in range(4):
+    # Bước 4..11: alpha tụt dốc (0/3 đúng như W3) -> adapter nhận diện và chuyển về k=0.
+    # The geometric-MLE alpha (the default once a cost table is loaded) needs ~6 failed verifications to fall
+    # below the K0 boundary of the table (~0.54); 8 leave a margin.
+    for _ in range(8):
         out = adapter.propose(req_id, draft_generator=lambda k: [1] * k)
         if not out.skipped_draft:
             adapter.on_verification_completed(req_id, num_accepted=0, num_drafted=out.budget_k)
@@ -84,7 +87,7 @@ def test_simulation_decoding_loop():
 
 
 def test_adapter_memory_cleanup():
-    adapter = AdaptiveProposerAdapter()
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"cost_profile": k3_profile()})
     for i in range(10):
         req_id = f"req_{i}"
         adapter.propose(req_id, draft_generator=lambda k: [1] * k)
@@ -98,7 +101,7 @@ def test_adapter_memory_cleanup():
 def test_adapter_with_adaptive_draft_controller():
     from src.proposer.controller import AdaptiveDraftController
 
-    adapter = AdaptiveProposerAdapter()
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"cost_profile": k3_profile()})
     req_id = "req_adaptive"
     controller = adapter.get_controller(req_id)
     assert isinstance(controller, AdaptiveDraftController)
@@ -118,7 +121,7 @@ def test_adapter_with_adaptive_draft_controller():
 
 
 def test_adapter_telemetry_semantics_mean_accept_len_vs_mean_k():
-    adapter = AdaptiveProposerAdapter()
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"cost_profile": k3_profile()})
     req_id = "req_telemetry_check"
 
     # Step 1: propose draft, target accepts 2

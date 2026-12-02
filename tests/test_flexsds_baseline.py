@@ -80,23 +80,18 @@ def test_compatibility_guard_oom_detection():
     assert report.total_vram_needed_mb > report.free_vram_mb
 
 
-def test_cost_profile_loader_sm89():
-    """Verifies auto-loading of L4 profile for sm_89."""
-    mock_hw = HardwareInfo(
-        device_name="NVIDIA L4",
-        sm_architecture="sm_89",
-        total_vram_mb=23034.0,
-        free_vram_mb=22000.0,
-        cuda_version="12.4",
-        is_cuda_available=True,
-    )
-    model, filename = load_profile_for_hardware(mock_hw)
-    assert "profile_sm89_l4.json" in filename
-    assert len(model.forward_target) > 0
+def test_cost_profile_loader_sm89(tmp_path, monkeypatch):
+    """sm_89 loads only the measured profile of the exact card: L40S has one, L4 has none."""
+    from flexsds.core import cost_model
+    monkeypatch.setattr(cost_model, "USER_PROFILES_DIR", tmp_path)
+    l40s = HardwareInfo(device_name="NVIDIA L40S", sm_architecture="sm_89", total_vram_mb=46068.0,
+                        free_vram_mb=45000.0, cuda_version="12.4", is_cuda_available=True)
+    model, filename = load_profile_for_hardware(l40s)
+    assert model is not None and filename.startswith("profile_sm_89_remote_l40s_step_")
 
-    # Test alpha* calculation
-    alpha_star = model.calculate_alpha_star(k=3, batch_size=1)
-    assert 0.3 < alpha_star < 0.6
+    l4 = HardwareInfo(device_name="NVIDIA L4", sm_architecture="sm_89", total_vram_mb=23034.0,
+                      free_vram_mb=22000.0, cuda_version="12.4", is_cuda_available=True)
+    assert load_profile_for_hardware(l4) == (None, "")
 
 
 def test_tree_adaptive_controller_budget_selection():
@@ -135,8 +130,8 @@ def test_flexsds_core_tree_adaptive_controller_vendored():
     assert decision.status in ("ok", "memory_guard", "concurrency_throttled", "fallback_gate", "probing", "zero_crash_fallback")
 
 
-def test_cost_profile_resolution_missing_hardware_fallback():
-    """Verifies unknown/unprofiled hardware falls back safely to conservative analytical model."""
+def test_cost_profile_resolution_missing_hardware_returns_nothing():
+    """Unknown/unprofiled hardware gets no profile at all: FlexSDS never guesses step costs."""
     unknown_hw = HardwareInfo(
         device_name="NVIDIA RTX 4090 Custom",
         sm_architecture="sm_99",
@@ -145,11 +140,7 @@ def test_cost_profile_resolution_missing_hardware_fallback():
         cuda_version="12.6",
         is_cuda_available=True,
     )
-    model, filename = load_profile_for_hardware(unknown_hw)
-    assert filename == "conservative_analytical_fallback"
-    assert model.provenance == "conservative_analytical_fallback"
-    assert model.metadata.get("fallback_mode") is True
-    assert model.metadata.get("k_max_safe") == 3
+    assert load_profile_for_hardware(unknown_hw) == (None, "")
 
 
 def test_cost_profile_resolution_custom_path_override(tmp_path):

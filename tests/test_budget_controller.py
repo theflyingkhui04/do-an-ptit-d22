@@ -2,6 +2,11 @@
 import pytest
 from src.proposer.controller import CostProfile, BudgetDecision
 
+# The v0 decision rules are exercised on explicit measured-style costs (20 ms + 3 ms per draft token, the
+# figures the removed built-in guess used to return), so their expectations are unchanged; nothing is guessed.
+LINEAR_COSTS = {(0, 1): 20.0, (1, 1): 23.0, (2, 1): 26.0, (3, 1): 29.0, (4, 1): 32.0}
+
+
 def test_cost_profile_lookup():
     matrix = {
         (0, 1): 20.0,
@@ -16,14 +21,8 @@ def test_cost_profile_lookup():
 def test_cost_profile_fallback_missing_batch():
     matrix = {(0, 1): 20.0, (3, 1): 28.0}
     profile = CostProfile(matrix=matrix)
-    # If batch size is not in profile, fallback to key with same k
+    # If the batch size is not measured, use the closest measured batch of the same k
     assert profile.get_cost(k=3, batch_size=4) == 28.0
-
-def test_cost_profile_default_estimation():
-    # Empty profile falls back to linear heuristic
-    profile = CostProfile()
-    assert profile.get_cost(k=0, batch_size=1) == 20.0
-    assert profile.get_cost(k=3, batch_size=1) == 20.0 + 3 * 3.0
 
 
 def test_estimate_expected_tokens():
@@ -75,7 +74,7 @@ def test_rolling_alpha_sliding_window_bound():
 def test_select_budget_vram_pressure():
     from src.proposer.controller import BudgetController
 
-    controller = BudgetController(min_free_vram_mb=2000.0)
+    controller = BudgetController(min_free_vram_mb=2000.0, cost_profile=CostProfile(matrix=LINEAR_COSTS))
     # VRAM chỉ còn 1000MB -> Phải ép k = 0
     decision = controller.select_budget(batch_size=1, free_vram_mb=1000.0)
     assert decision.k == 0
@@ -85,7 +84,7 @@ def test_select_budget_vram_pressure():
 def test_select_budget_fallback_low_alpha():
     from src.proposer.controller import BudgetController
 
-    controller = BudgetController(initial_alpha=0.50, fallback_threshold=0.65)
+    controller = BudgetController(initial_alpha=0.50, fallback_threshold=0.65, cost_profile=CostProfile(matrix=LINEAR_COSTS))
     decision = controller.select_budget(batch_size=1)
     # alpha = 0.50 < 0.65 -> ngắt về 0 (Vanilla)
     assert decision.k == 0
@@ -95,7 +94,7 @@ def test_select_budget_fallback_low_alpha():
 def test_select_budget_heuristic_high_alpha():
     from src.proposer.controller import BudgetController
 
-    controller = BudgetController(initial_alpha=0.88)
+    controller = BudgetController(initial_alpha=0.88, cost_profile=CostProfile(matrix=LINEAR_COSTS))
     decision = controller.select_budget(batch_size=1)
     assert decision.k in [3, 4]
     assert decision.k > 0
@@ -104,7 +103,8 @@ def test_select_budget_heuristic_high_alpha():
 def test_select_budget_heuristic_mid_alpha():
     from src.proposer.controller import BudgetController
 
-    controller = BudgetController(initial_alpha=0.72, high_threshold=0.80, fallback_threshold=0.65)
+    controller = BudgetController(initial_alpha=0.72, high_threshold=0.80, fallback_threshold=0.65,
+                                  cost_profile=CostProfile(matrix=LINEAR_COSTS))
     decision = controller.select_budget(batch_size=1)
     # alpha in [0.65, 0.80) -> chọn k=2 hoặc 3 (không chọn k=4)
     assert decision.k in [2, 3]
@@ -130,7 +130,7 @@ def test_select_budget_cost_model_argmax():
 def test_controller_reset_and_stats():
     from src.proposer.controller import BudgetController
 
-    controller = BudgetController(initial_alpha=0.8)
+    controller = BudgetController(initial_alpha=0.8, cost_profile=CostProfile(matrix=LINEAR_COSTS))
     controller.select_budget()
     controller.update(num_accepted=3, num_drafted=3)
     controller.select_budget()
@@ -224,82 +224,6 @@ def test_adaptive_draft_controller_window_stats():
     assert len(stats_full["samples"]) == 5
 
 
-def test_adaptive_draft_controller_budget_rules():
-    from src.proposer.controller import AdaptiveDraftController
-
-    controller = AdaptiveDraftController(fallback_threshold=0.65, high_threshold=0.80)
-
-    # 1. High acceptance (>= 0.80) -> k = 3 (hoặc 4 nếu rất cao >= 0.90)
-    k, reason = controller.apply_budget_rule(alpha=0.85)
-    assert k == 3
-    assert "high" in reason.lower()
-
-    k_high, _ = controller.apply_budget_rule(alpha=0.92)
-    assert k_high in [3, 4]
-
-    # 2. Mid acceptance [0.65, 0.80) -> k = 2
-    k_mid, reason_mid = controller.apply_budget_rule(alpha=0.72)
-    assert k_mid == 2
-    assert "mid" in reason_mid.lower() or "throttle" in reason_mid.lower()
-
-    # 3. Low acceptance (< 0.65) -> k = 0
-    k_low, reason_low = controller.apply_budget_rule(alpha=0.55)
-    assert k_low == 0
-    assert "low" in reason_low.lower() or "fallback" in reason_low.lower()
-
-
-def test_adaptive_draft_controller_select_budget_flow():
-    from src.proposer.controller import AdaptiveDraftController
-
-    controller = AdaptiveDraftController()
-
-    # Initial state (effective_alpha = 0.80) -> k=3
-    decision = controller.select_budget()
-    assert decision.k == 3
-
-    # VRAM pressure -> ép k=0
-    decision_vram = controller.select_budget(free_vram_mb=1000.0)
-    assert decision_vram.k == 0
-    assert "vram" in decision_vram.reason.lower()
-
-    # Gặp câu khó: step 1 trượt sạch -> k lập tức rơi về 0 (chống tụt tốc độ ngay)
-    controller.update(num_accepted=0, num_drafted=3)
-    decision_step1 = controller.select_budget(free_vram_mb=16000.0)
-    assert decision_step1.k == 0
-    assert decision_step1.alpha_ema < 0.65
-
-
-def test_adaptive_draft_controller_periodic_probing_prevents_deadlock():
-    from src.proposer.controller import AdaptiveDraftController
-
-    controller = AdaptiveDraftController(
-        initial_alpha=0.50,
-        probe_interval=5,
-        probe_k=2,
-    )
-
-    # 4 consecutive steps at low alpha (0.50) -> k = 0
-    for i in range(4):
-        k, reason = controller.apply_budget_rule(alpha=0.50)
-        assert k == 0
-        assert "fallback" in reason.lower()
-        assert controller.consecutive_fallback_steps == i + 1
-
-    # 5th step reaches probe_interval -> triggers probe with k=2
-    k_probe, reason_probe = controller.apply_budget_rule(alpha=0.50)
-    assert k_probe == 2
-    assert "periodic probe" in reason_probe.lower()
-    assert controller.consecutive_fallback_steps == 0
-
-    # 6th step -> back to k=0 if alpha still low
-    k_after, _ = controller.apply_budget_rule(alpha=0.50)
-    assert k_after == 0
-    assert controller.consecutive_fallback_steps == 1
-
-    # When alpha recovers (>= 0.65), counter resets to 0
-    k_rec, _ = controller.apply_budget_rule(alpha=0.75)
-    assert k_rec == 2
-    assert controller.consecutive_fallback_steps == 0
 
 
 

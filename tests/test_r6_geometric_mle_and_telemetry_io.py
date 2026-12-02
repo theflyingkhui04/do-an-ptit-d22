@@ -7,6 +7,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from tests._cost_tables import k3_profile
 from tests._runtime_profiles import a10_runtime_profile
 
 
@@ -220,7 +221,9 @@ def test_planner_batched_io_error_does_not_crash_or_leak_buffer(tmp_path, caplog
     from src.server.budget_planner import AdaptiveBudgetPlanner
 
     bad_path = tmp_path / "missing_dir" / "steps.jsonl"
-    planner = AdaptiveBudgetPlanner(step_telemetry_path=str(bad_path), step_telemetry_flush_every=2)
+    from src.proposer.adapter import AdaptiveProposerAdapter
+    planner = AdaptiveBudgetPlanner(adapter=AdaptiveProposerAdapter(controller_kwargs={"cost_profile": k3_profile()}),
+                                    step_telemetry_path=str(bad_path), step_telemetry_flush_every=2)
     planner.plan_step(["r1"], batch_size=1, kv_usage=0.1)
     planner.plan_step(["r1"], batch_size=1, kv_usage=0.1)
     assert planner._step_buffer == []

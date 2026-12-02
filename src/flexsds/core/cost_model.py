@@ -555,11 +555,11 @@ def load_profile_for_hardware(
     Resolution order:
     1. Explicit custom profile path.
     2. User profile repository (~/.flexsds/profiles/).
-    3. Built-in vendor profiles.
-    4. Conservative analytical fallback for non-A100 hardware when strict=False.
+    3. Packaged measured profiles of this exact card.
 
-    A100/sm80 is fail-closed: it requires a measured scalar profile_sm80.json
-    with the exact frozen M4 B/K grid and never falls back to L4/analytical data.
+    Nothing else: with no measured profile the result is (None, "") whatever ``strict`` is, so callers refuse to
+    serve until the GPU is calibrated (`flexsds profile --benchmark`). ``strict`` only decides whether a
+    malformed user/custom profile raises (non-strict) or is skipped (strict).
     """
     sm_arch = hw_info.sm_architecture if hw_info else "sm_89"
     if strict and sm_arch == "cpu":
@@ -570,7 +570,7 @@ def load_profile_for_hardware(
         if strict and data.get("metadata", {}).get("schema") in MEASURED_SCHEMAS:
             validate_profile(data, hw_info, target_model, draft_model)
         elif strict:
-            raise ValueError("Profile has no verified worker measurements; recalibrate or use static mode")
+            raise ValueError("Profile has no verified worker measurements; recalibrate with `flexsds profile --benchmark`")
         if sm_arch == "sm_80" and data.get("metadata", {}).get("schema") not in MEASURED_SCHEMAS:
             meta = data.get("metadata", {})
             matrix = data.get("cost_matrix_ms", {})
@@ -629,25 +629,14 @@ def load_profile_for_hardware(
                 if not strict:
                     raise
 
-    # M4 invariant: A100 must use a measured sm_80 profile, never L4/analytical fallback.
+    # A100 (sm_80) uses its packaged measured profile like every card; nothing is substituted for it.
     if sm_arch == "sm_80":
-        if strict:
-            for path in sorted(PROFILES_DIR.glob("profile_sm*80*.json")):
-                try:
-                    return load_checked(path)
-                except ValueError:
-                    continue
-            return None, ""
-
-        profile_path = PROFILES_DIR / "profile_sm80.json"
-
-        if profile_path.exists():
-            return load_checked(profile_path)
-
-        raise FileNotFoundError(
-            "A100 requires a measured profile_sm80.json; "
-            "no L4/analytical substitution"
-        )
+        for path in sorted(PROFILES_DIR.glob("profile_sm*80*.json")):
+            try:
+                return load_checked(path)
+            except ValueError:
+                continue
+        return None, ""
 
     # Packaged measured artifacts use the same evidence checks as user profiles. An architecture is shared
     # by several cards (sm_89: L4, RTX 40xx, L40S), so a measured profile of another card is skipped.
@@ -659,65 +648,8 @@ def load_profile_for_hardware(
         except ValueError:
             continue
 
-    # Tier 3: built-in vendor profiles for non-A100 hardware.
-    arch_map = {
-        "sm_89": "profile_sm89_l4.json",
-        "sm_75": "profile_sm75_t4.json",
-        "cpu": "profile_sm89_l4.json",
-    }
-
-    built_in_filename = arch_map.get(sm_arch)
-
-    if built_in_filename:
-        built_in_path = PROFILES_DIR / built_in_filename
-        if built_in_path.exists():
-            try:
-                return load_checked(built_in_path)
-            except ValueError:
-                if not strict:
-                    raise
-
-    # Develop behavior: strict mode fails closed.
-    if strict:
-        return None, ""
-
-    # Conservative analytical fallback for non-A100 hardware only.
-    default_target = {
-        1: 20.0,
-        2: 20.5,
-        4: 21.0,
-        8: 22.0,
-        16: 25.0,
-        32: 32.0,
-    }
-
-    default_draft = {
-        1: 3.6,
-        2: 3.8,
-        4: 4.0,
-        8: 4.5,
-        16: 5.2,
-        32: 6.0,
-    }
-
-    fallback_meta = {
-        "fallback_mode": True,
-        "k_max_safe": 3,
-        "reason": (
-            f"No profile found for '{sm_arch}'. "
-            "Conservative analytical fallback applied."
-        ),
-    }
-
-    return (
-        FlexCostModel(
-            forward_target=default_target,
-            forward_draft=default_draft,
-            metadata=fallback_meta,
-            provenance="conservative_analytical_fallback",
-        ),
-        "conservative_analytical_fallback",
-    )
+    # No measured profile for this GPU: FlexSDS neither guesses costs nor borrows another card's profile.
+    return None, ""
 
 
 def run_hardware_micro_benchmark(

@@ -31,21 +31,6 @@ def test_modal_gpu_selection_extraction():
     assert [get_modal_gpu_spec(c).name for c in MODAL_GPU_CHOICES] == ["T4", "A10", "L40S", "A100"]
 
 
-def test_wizard_disabled_adaptive_skips_profile_mapping():
-    """Kiểm tra khi tắt HardwareAdaptive thì không liên kết profile và profile_applied là None."""
-    # Kiểm tra cấu trúc logic tạo config khi enable_adaptive = False
-    enable_adaptive = False
-    profile_name = None if not enable_adaptive else "profile_sm89_l4.json"
-
-    assert profile_name is None
-    config = {
-        "enable_adaptive": enable_adaptive,
-        "profile_applied": profile_name,
-    }
-    assert config["enable_adaptive"] is False
-    assert config["profile_applied"] is None
-
-
 def test_wizard_remote_serving_hardware_resolution(tmp_path, monkeypatch):
     monkeypatch.setattr("flexsds.core.cost_model.USER_PROFILES_DIR", tmp_path)
     """Kiểm tra logic phân giải đúng kiến trúc GPU đích khi chạy Modal/Colab."""
@@ -82,7 +67,7 @@ def test_wizard_remote_serving_hardware_resolution(tmp_path, monkeypatch):
     colab_l4_hw = build_remote_hardware_info("colab", "L4")
     assert colab_l4_hw.sm_architecture == "sm_89"
     _, l4_prof = load_profile_for_hardware(colab_l4_hw, strict=False)
-    assert l4_prof == "profile_sm89_l4.json"
+    assert l4_prof == ""  # L4 has no measured profile: nothing is borrowed from L40S or guessed
 
     assert cpu_hw.sm_architecture == "cpu"
 
@@ -134,66 +119,6 @@ def test_wizard_uncalibrated_gpu_abort_action(tmp_path, monkeypatch, capsys):
     captured = capsys.readouterr()
     assert "[Hardware Profile Error]" in captured.out
     assert "Serving setup aborted" in captured.out
-
-
-def test_wizard_uncalibrated_gpu_switch_static_action(tmp_path, monkeypatch, capsys):
-    """Khi gặp GPU chưa có profile đo đạc và chọn Switch to static, wizard tắt adaptive và tiếp tục."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr('flexsds.core.cost_model.USER_PROFILES_DIR', tmp_path / 'profiles')
-    monkeypatch.setattr('flexsds.core.cost_model.PROFILES_DIR', tmp_path / 'bundled')
-    from flexsds.cli.wizard import run_interactive_wizard
-    from flexsds.core.hardware import HardwareInfo
-
-    cpu_hw = HardwareInfo("AMD Ryzen", "cpu", 16000.0, 16000.0, "N/A", False)
-
-    def fake_prompt_choice(question, choices, default_idx=0):
-        q = question.lower()
-        if "action" in q:
-            return "Launch serving"
-        if "model configuration" in q:
-            return choices[0]
-        if "platform" in q:
-            return "Modal.com (Cloud Serverless GPU)"
-        if "modal gpu" in q:
-            return "A10 [Medium] (Recommended)"
-        if "missing" in q:
-            return "Switch to static speculation (serve without HardwareAdaptive)"
-        return choices[default_idx]
-
-    def fake_prompt_bool(question, default_val=True):
-        q = question.lower()
-        if "hardwareadaptive" in q:
-            return True
-        if "deploy" in q:
-            return False
-        if "launch server" in q:
-            return False
-        return False
-
-    def fake_prompt_string(question, default_val=""):
-        return default_val
-
-    monkeypatch.setattr("flexsds.cli.wizard.prompt_choice", fake_prompt_choice)
-    monkeypatch.setattr("flexsds.cli.wizard.prompt_bool", fake_prompt_bool)
-    monkeypatch.setattr("flexsds.cli.wizard.prompt_string", fake_prompt_string)
-
-    result = run_interactive_wizard(cpu_hw)
-
-    assert result["action"] == "serve"
-    assert result["enable_adaptive"] is False
-    assert result["profile_applied"] is None
-
-    cfg_file = tmp_path / "serving_config.json"
-    assert cfg_file.exists()
-    import json
-    with open(cfg_file, "r", encoding="utf-8") as f:
-        saved_data = json.load(f)
-    assert saved_data["enable_adaptive"] is False
-    assert saved_data["profile_applied"] is None
-
-    captured = capsys.readouterr()
-    assert "[Hardware Profile Error]" in captured.out
-    assert "Switched to static speculation mode" in captured.out
 
 
 def test_wizard_uncalibrated_gpu_calibrate_action(tmp_path, monkeypatch, capsys):
@@ -344,7 +269,7 @@ def test_profile_table_mode_names_where_the_costs_come_from(monkeypatch, capsys,
     user.mkdir()
     shutil.copy(sorted(packaged.glob('profile_sm_86_remote_a10_step_*.json'))[0], bundled / 'profile_step_measured.json')
     shutil.copy(sorted(packaged.glob('profile_sm_89_remote_l40s_step_*.json'))[0], bundled / 'profile_step_boot_full.json')
-    shutil.copy(packaged / 'profile_sm75_t4.json', bundled / 'profile_legacy.json')
+    shutil.copy(root / 'tests' / 'fixtures' / 'profiles' / 'legacy_vendor_t4.json', bundled / 'profile_legacy.json')
     bootstrap = make_bootstrap_profile(json.loads(a10_component.read_text(encoding='utf-8')))
     (user / 'profile_step_boot_nomode.json').write_text(json.dumps(bootstrap), encoding='utf-8')
     shutil.copy(a10_component, user / 'profile_comp_nomode.json')

@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def machine(monkeypatch):
-    hw = HardwareInfo("Mock GPU", "sm_89", 24000, 23000, "test", True)
+    # a card with a packaged measured profile: every endpoint needs a calibrated GPU
+    hw = HardwareInfo("NVIDIA A10", "sm_86", 24000, 23000, "test", True)
     monkeypatch.setattr(cli, "detect_hardware", lambda: hw)
     monkeypatch.setattr(cli, "print_banner", lambda hw: None)
     return hw

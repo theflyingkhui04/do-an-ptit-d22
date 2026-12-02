@@ -710,53 +710,47 @@ def run_interactive_wizard(hw_info: HardwareInfo) -> Dict[str, Any]:
     else:
         serving_hw = hw_info
 
-    profile_name = None
     if not enable_adaptive:
         print("\033[32m✔ HardwareAdaptive engine: Disabled (Static speculation mode)\033[0m")
-    else:
-        cost_model, profile_name = load_profile_for_hardware(serving_hw, strict=True, target_model=target_model, draft_model=draft_model)
-        if cost_model is None or not profile_name or profile_name == "conservative_analytical_fallback":
-            print(
-                f"\n\033[1;31m✖ [Hardware Profile Error] No measured latency profile found for GPU "
-                f"'{target_gpu or serving_hw.device_name}' ({serving_hw.sm_architecture}).\033[0m"
-            )
-            print("  HardwareAdaptive requires an empirical calibration profile to dynamically optimize speculative step size k.")
+    # Every endpoint (adaptive or static) needs a calibrated GPU: no measured profile, no endpoint.
+    cost_model, profile_name = load_profile_for_hardware(serving_hw, strict=True, target_model=target_model, draft_model=draft_model)
+    if cost_model is None or not profile_name:
+        print(
+            f"\n\033[1;31m✖ [Hardware Profile Error] No measured latency profile found for GPU "
+            f"'{target_gpu or serving_hw.device_name}' ({serving_hw.sm_architecture}).\033[0m"
+        )
+        print("  Every FlexSDS endpoint (adaptive or static) needs an empirical calibration profile of this GPU.")
 
-            missing_action = prompt_choice(
-                "Hardware profile is missing. What would you like to do?",
-                [
-                    "Calibrate GPU profile now (run micro-benchmark)",
-                    "Switch to static speculation (serve without HardwareAdaptive)",
-                    "Abort setup",
-                ],
-                default_idx=0,
-            )
+        missing_action = prompt_choice(
+            "Hardware profile is missing. What would you like to do?",
+            [
+                "Calibrate GPU profile now (run micro-benchmark)",
+                "Abort setup",
+            ],
+            default_idx=0,
+        )
 
-            if "Calibrate" in missing_action:
-                print(f"\nCalibrating hardware cost profile for {serving_hw.device_name} ({serving_hw.sm_architecture})...")
-                try:
-                    cost_model, saved_path = run_hardware_micro_benchmark(
-                        serving_hw, target_model=target_model, draft_model=draft_model, backend=backend,
-                        measurement_mode=prompt_measurement_mode(),
-                    )
-                except KeyboardInterrupt:
-                    print("Calibration cancelled; no server launched.")
-                    return {"action": "abort", "exit_code": 130}
-                except (RuntimeError, ValueError, OSError) as exc:
-                    print(f"Calibration failed; no serving launched: {exc}")
-                    return {"action": "abort", "exit_code": 1}
-                print(f"\033[1;32m✔ Calibrated & saved new hardware profile: {saved_path}\033[0m")
-                cost_model, profile_name = load_profile_for_hardware(serving_hw, strict=True, target_model=target_model, draft_model=draft_model)
-                print(f"\033[32m✔ Linked hardware profile: {profile_name}\033[0m")
-            elif "Switch to static" in missing_action:
-                enable_adaptive = False
-                profile_name = None
-                print("\033[32m✔ Switched to static speculation mode (HardwareAdaptive disabled)\033[0m")
-            else:
-                print("\n\033[1;31m✖ Serving setup aborted: Cannot enable HardwareAdaptive without a calibrated profile.\033[0m")
+        if "Calibrate" in missing_action:
+            print(f"\nCalibrating hardware cost profile for {serving_hw.device_name} ({serving_hw.sm_architecture})...")
+            try:
+                cost_model, saved_path = run_hardware_micro_benchmark(
+                    serving_hw, target_model=target_model, draft_model=draft_model, backend=backend,
+                    measurement_mode=prompt_measurement_mode(),
+                )
+            except KeyboardInterrupt:
+                print("Calibration cancelled; no server launched.")
+                return {"action": "abort", "exit_code": 130}
+            except (RuntimeError, ValueError, OSError) as exc:
+                print(f"Calibration failed; no serving launched: {exc}")
                 return {"action": "abort", "exit_code": 1}
-        else:
+            print(f"\033[1;32m✔ Calibrated & saved new hardware profile: {saved_path}\033[0m")
+            cost_model, profile_name = load_profile_for_hardware(serving_hw, strict=True, target_model=target_model, draft_model=draft_model)
             print(f"\033[32m✔ Linked hardware profile: {profile_name}\033[0m")
+        else:
+            print("\n\033[1;31m✖ Serving setup aborted: FlexSDS cannot serve this GPU without a calibrated profile.\033[0m")
+            return {"action": "abort", "exit_code": 1}
+    else:
+        print(f"\033[32m✔ Linked hardware profile: {profile_name}\033[0m")
 
     # Save serving configuration
     config: Dict[str, Any] = {
@@ -774,7 +768,8 @@ def run_interactive_wizard(hw_info: HardwareInfo) -> Dict[str, Any]:
         "max_num_seqs": max_num_seqs, "max_model_len": max_model_len,
         "allow_oom_risk": allow_oom_risk,
         "profile_applied": profile_name,
-        "profile_path": str(resolve_profile_path(profile_name)) if profile_name else None,
+        # static serving is gated on the calibrated profile but does not load it at runtime (as `flexsds serve`)
+        "profile_path": str(resolve_profile_path(profile_name)) if (profile_name and enable_adaptive) else None,
         "target_gpu": target_gpu,
         "colab_tunnel_url": colab_tunnel_url,
         "modal_deploy": modal_deploy,

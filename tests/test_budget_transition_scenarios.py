@@ -211,7 +211,7 @@ def test_smoke_ten_requests_state_transitions():
     """
     from src.server.budget_planner import AdaptiveBudgetPlanner
 
-    adapter = AdaptiveProposerAdapter()
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"cost_profile": make_profile()})
     planner = AdaptiveBudgetPlanner(adapter=adapter)
 
     # 10 synthetic requests: 5 W1 (high acceptance) and 5 W3 (low acceptance)
@@ -246,6 +246,7 @@ def test_smoke_ten_requests_state_transitions():
         assert 0 in telemetry["tree_budgets"]
         assert 2 in telemetry["tree_budgets"]
 
-    # All candidate k in {0, 2, 3, 4} must be observed across the 10 requests
-    assert all_k_observed == {0, 2, 3, 4}
+    # The scenario forces drafting (K4 at high alpha), fallback (K0) and the periodic K2 probe; with the
+    # cost-driven rule alpha jumps from the K4 band to the K2 band, so K3 may or may not appear.
+    assert {0, 2, 4} <= all_k_observed <= {0, 2, 3, 4}
 

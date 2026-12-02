@@ -25,8 +25,8 @@ hardware/profile inspection, serving configuration previews and CLI diagnosis.
 3. For hardware use `flexsds detect`; for profile lookup use `flexsds profile`.
    CPU fallback means CUDA was not detected by this Python environment, not proof
    that no physical GPU exists. CPU memory is RAM, never serving VRAM. A GPU with
-   no measured profile gets `conservative_analytical_fallback`, which cannot serve
-   the adaptive lane; suggest `profile --benchmark` or `--no-adaptive`.
+   no measured profile has no profile at all and cannot serve any endpoint
+   (adaptive, `--no-adaptive` or `--vanilla`); suggest `flexsds profile --benchmark`.
 4. For configuration obtain both nonempty target and draft IDs plus backend.
    Ask for missing inputs. Reject option-like IDs and control characters; pass
    IDs as individual argv values with shell-appropriate quoting, never shell
@@ -58,7 +58,8 @@ hardware/profile inspection, serving configuration previews and CLI diagnosis.
    or an option the runner cannot honor. Report the narrow blocker and next fix;
    never substitute cloud or broaden the action. Read backend limitations in
    the reference before launch. Colab flag mode provides guidance only.
-   `--no-adaptive` retains static speculation with the default vLLM scheduler.
+   `--no-adaptive` retains static speculation with the default vLLM scheduler
+   (only on a calibrated GPU).
    Local serving binds 0.0.0.0; verify that exposure matches the user's intent.
    For stop verify CWD, PID ownership and platform support first; do not stop an
    unrelated process or infer that local stop terminates Modal. Never collect

@@ -14,7 +14,9 @@ from flexsds.client.chat import InteractiveChatSession
 from flexsds.server.modal_runner import ModalServingRunner
 
 
-def test_e2e_cli_local_dry_run(capsys):
+def test_e2e_cli_local_dry_run(capsys, monkeypatch):
+    # a calibrated local GPU (every endpoint needs one), so the result does not depend on this machine
+    monkeypatch.setattr("flexsds.cli.main.detect_hardware", lambda: HardwareInfo("NVIDIA A10", "sm_86", 23028, 22000, "12.4", True))
     test_args = [
         "serve",
         "--target", "Qwen/Qwen2.5-7B-Instruct-AWQ",
@@ -93,7 +95,8 @@ def test_e2e_cli_detect_command(capsys):
     assert "Hardware:" in captured.out
 
 
-def test_e2e_cli_profile_command(capsys):
+def test_e2e_cli_profile_command(capsys, monkeypatch):
+    monkeypatch.setattr("flexsds.cli.main.detect_hardware", lambda: HardwareInfo("NVIDIA A10", "sm_86", 23028, 22000, "12.4", True))
     ret = main(["profile"])
     assert ret == 0
     captured = capsys.readouterr()

@@ -18,6 +18,7 @@ from src.proposer.tree_adaptive import (
 )
 from src.proposer.controller import BudgetDecision
 from src.proposer.adapter import AdaptiveProposerAdapter
+from tests._cost_tables import k3_profile
 
 
 def test_tree_adaptive_controller_initialization():
@@ -409,7 +410,8 @@ def test_adapter_proposal_output_carries_topology_name():
     assert out_tree.topology_name in ["T0", "T4", "T8", "T16", "T32"]
 
     # With legacy linear AdaptiveDraftController
-    linear_adapter = AdaptiveProposerAdapter(controller_cls=AdaptiveDraftController)
+    linear_adapter = AdaptiveProposerAdapter(controller_cls=AdaptiveDraftController,
+                                             controller_kwargs={"cost_profile": k3_profile()})
     out_linear = linear_adapter.propose("req_linear", lambda k: [1] * k, batch_size=1)
     assert hasattr(out_linear, "topology_name")
     assert out_linear.topology_name is None or out_linear.topology_name == "T0"

@@ -33,8 +33,6 @@ def invoke(args, cwd):
     (["--version"], __version__),
     (["--help"], "{clear,detect,inspect,profile,benchmark,stop,auth,serve,chat,monitor}"),
     (["detect"], "Hardware:"),
-    (["profile"], "Linked hardware profile:"),
-    (PAIR + ["--backend", "local", "--dry-run"], "Dry-run execution command:"),
     (PAIR + ["--backend", "modal", "--dry-run"], "Dry-run command"),
 ])
 def test_real_safe_cli(args, expected, tmp_path):
@@ -43,6 +41,18 @@ def test_real_safe_cli(args, expected, tmp_path):
     assert expected in result.stdout
     assert list(tmp_path.iterdir()) == []
 
+
+
+@pytest.mark.parametrize("args, linked, refused", [
+    (["profile"], "Linked hardware profile:", "No measured profile"),
+    (PAIR + ["--backend", "local", "--dry-run"], "Dry-run execution command:", "No measured latency profile"),
+])
+def test_real_cli_links_a_calibrated_gpu_or_refuses(args, linked, refused, tmp_path):
+    """Depends on this machine's GPU: a calibrated one is linked/served, anything else is refused with the hint."""
+    result = invoke(args, tmp_path)
+    assert (result.returncode, linked in result.stdout) == (0, True) or         (result.returncode, refused in result.stdout) == (1, True), result.stdout + result.stderr
+    assert "conservative_analytical_fallback" not in result.stdout
+    assert list(tmp_path.iterdir()) == []
 
 @pytest.mark.parametrize("args", [["test"], ["check-compat"], ["detect", "--json"],
                                  PAIR + ["--port", "invalid"]])
@@ -66,10 +76,19 @@ def cpu_cli(monkeypatch):
     return hw
 
 
-def test_cpu_profile_is_l4_fallback(cpu_cli, capsys):
+@pytest.fixture
+def a10_cli(monkeypatch):
+    """A local GPU with a packaged measured profile: every endpoint, static included, needs a calibrated GPU."""
+    hw = HardwareInfo("NVIDIA A10", "sm_86", 23028, 23028, "12.4", True)
+    monkeypatch.setattr(cli, "detect_hardware", lambda: hw)
+    monkeypatch.setattr(cli, "print_banner", lambda hw: None)
+    return hw
+
+
+def test_cpu_has_no_profile(cpu_cli, capsys):
     assert cli.main(["detect"]) == 0
     assert "CPU Only" in capsys.readouterr().out
-    assert load_profile_for_hardware(cpu_cli)[1] == "profile_sm89_l4.json"
+    assert load_profile_for_hardware(cpu_cli) == (None, "")  # no L4 (or any) substitute for a CPU
 
 
 @pytest.mark.parametrize("args", [[], ["serve", "--dry-run"],
@@ -82,7 +101,7 @@ def test_incomplete_input_enters_wizard_even_dry_run(args, cpu_cli, monkeypatch)
 
 
 @pytest.mark.parametrize("backend", ["local", "modal"])
-def test_dry_run_never_calls_popen(backend, cpu_cli, monkeypatch, capsys):
+def test_dry_run_never_calls_popen(backend, a10_cli, monkeypatch, capsys):
     popen = Mock(side_effect=AssertionError("Unexpected server start"))
     monkeypatch.setattr(subprocess, "Popen", popen)
     assert cli.main(PAIR + ["--backend", backend, "--dry-run"]) == 0
@@ -90,16 +109,15 @@ def test_dry_run_never_calls_popen(backend, cpu_cli, monkeypatch, capsys):
     popen.assert_not_called()
 
 
-def test_oom_warning_still_returns_zero(cpu_cli, monkeypatch, capsys):
-    cpu_cli.free_vram_mb = 1
+def test_oom_warning_still_returns_zero(a10_cli, monkeypatch, capsys):
+    a10_cli.free_vram_mb = 1
     monkeypatch.setattr(subprocess, "Popen", Mock(side_effect=AssertionError("launch")))
     assert cli.main(PAIR + ["--backend", "local", "--dry-run"]) == 0
     assert "WARNING/INCOMPATIBLE" in capsys.readouterr().out
 
 
-def test_missing_runner_binary_returns_nonzero_with_error(cpu_cli, monkeypatch, capsys):
-    cpu_cli.is_cuda_available = True
-    cpu_cli.free_vram_mb = cpu_cli.total_vram_mb = 24000  # the VRAM guard must not stop the call first
+def test_missing_runner_binary_returns_nonzero_with_error(a10_cli, monkeypatch, capsys):
+    a10_cli.free_vram_mb = a10_cli.total_vram_mb = 24000  # the VRAM guard must not stop the call first
     # Controlled stand-in only: no actual serving process can be created.
     monkeypatch.setattr(subprocess, "Popen", Mock(side_effect=FileNotFoundError))
     assert cli.main(PAIR + ["--backend", "local"]) == 1

@@ -257,6 +257,8 @@ def test_cli_static_matched_local_dry_run_builds_expected_contract(monkeypatch, 
     )
     fake_preflight = SimpleNamespace(report=fake_report, launch_reasons=lambda allow_oom: [])
     monkeypatch.setattr(cli_main, "evaluate_serving_preflight", lambda *a, **kw: fake_preflight)
+    from flexsds.core.hardware import HardwareInfo
+    monkeypatch.setattr(cli_main, "detect_hardware", lambda: HardwareInfo("NVIDIA A10", "sm_86", 23028, 22000, "12.4", True))  # calibrated local GPU
 
     rc = cli_main.main(
         [

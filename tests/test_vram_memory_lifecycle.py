@@ -8,11 +8,12 @@ import torch
 
 from src.proposer.adapter import AdaptiveProposerAdapter, ProposalOutput
 from src.proposer.controller import AdaptiveDraftController, BudgetController, CostProfile
+from tests._cost_tables import k3_profile
 
 
 def test_adapter_full_session_cleanup_zero_leak():
     """Verify that end_request completely clears all internal session state."""
-    adapter = AdaptiveProposerAdapter()
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"cost_profile": k3_profile()})
     num_requests = 25
 
     for req_idx in range(num_requests):
@@ -53,7 +54,7 @@ def test_tracemalloc_bounded_heap_growth_across_requests():
     tracemalloc.start()
     gc.collect()
 
-    adapter = AdaptiveProposerAdapter()
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"cost_profile": k3_profile()})
 
     # 1. Warm-up phase: 5 requests to initialize internal lookups and import caches
     for i in range(5):
@@ -94,7 +95,7 @@ def test_tracemalloc_bounded_heap_growth_across_requests():
 
 def test_controller_bounded_history_and_reset():
     """Verify that AdaptiveDraftController reset clears all internal history buffers."""
-    controller = AdaptiveDraftController()
+    controller = AdaptiveDraftController(cost_profile=k3_profile())
 
     # Run 100 decoding steps
     for step in range(100):
@@ -117,7 +118,7 @@ def test_controller_bounded_history_and_reset():
 
 def test_simulated_tensor_buffer_cleanup():
     """Verify that tensor buffers generated during dynamic draft depth k are completely freed."""
-    adapter = AdaptiveProposerAdapter()
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"cost_profile": k3_profile()})
     req_id = "tensor_test"
     # memory_allocated() is process-wide: earlier tests (e.g. the cost-model GPU probe) may keep
     # cuBLAS workspaces alive, so this test checks only the memory it allocates itself.
