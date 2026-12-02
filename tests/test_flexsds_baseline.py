@@ -1,17 +1,16 @@
 """Unit test suite for FlexSDS Baseline CLI and Core modules."""
-import pytest
 try:
     from flexsds import __version__
     from flexsds.cli.banner import render_banner
     from flexsds.core.hardware import detect_hardware, HardwareInfo
-    from flexsds.core.compatibility import check_compatibility, estimate_model_vram_mb
-    from flexsds.core.cost_model import FlexCostModel, load_profile_for_hardware
+    from flexsds.core.compatibility import check_compatibility
+    from flexsds.core.cost_model import load_profile_for_hardware
 except ModuleNotFoundError:
     from src.flexsds import __version__
     from src.flexsds.cli.banner import render_banner
     from src.flexsds.core.hardware import detect_hardware, HardwareInfo
-    from src.flexsds.core.compatibility import check_compatibility, estimate_model_vram_mb
-    from src.flexsds.core.cost_model import FlexCostModel, load_profile_for_hardware
+    from src.flexsds.core.compatibility import check_compatibility
+    from src.flexsds.core.cost_model import load_profile_for_hardware
 
 
 def test_flexsds_version():
@@ -123,7 +122,7 @@ def test_cost_profile_resolution_custom_path_override(tmp_path):
 
 def test_save_hardware_profile_and_user_dir_resolution(tmp_path, monkeypatch):
     """Verifies newly calibrated profile is saved and picked up from user profile store."""
-    from flexsds.core.cost_model import save_hardware_profile, USER_PROFILES_DIR
+    from flexsds.core.cost_model import save_hardware_profile
     import flexsds.core.cost_model as cm
 
     # Mock user profiles dir to temporary path
