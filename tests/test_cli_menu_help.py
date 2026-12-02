@@ -21,6 +21,23 @@ def test_footer_follows_arrow_selection_and_bool_context(monkeypatch, capsys):
     assert wizard.choice_description('Enable HardwareAdaptive engine?','Yes') != wizard.choice_description('Launch server now?','Yes')
 
 
+def test_every_choice_help_text_belongs_to_an_offered_choice():
+    """A help text whose choice no menu offers any more is dead copy."""
+    import ast
+    from pathlib import Path
+    package = Path(wizard.__file__).resolve().parents[1]
+    labels = []
+    for path in package.rglob('*.py'):
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        help_nodes = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and any(getattr(t, 'id', None) == 'CHOICE_HELP' for t in node.targets):
+                help_nodes.update(id(inner) for inner in ast.walk(node.value))
+        labels += [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
+                   and isinstance(node.value, str) and id(node) not in help_nodes]
+    assert [key for key in wizard.CHOICE_HELP if not any(label.startswith(key) for label in labels)] == []
+
+
 def test_footer_stays_one_terminal_row(monkeypatch):
     monkeypatch.setattr(wizard.shutil,'get_terminal_size',lambda fallback:os.terminal_size((35,24)))
     line=wizard._menu_line('  Info: '+wizard.choice_description('Select action:','Launch serving'))

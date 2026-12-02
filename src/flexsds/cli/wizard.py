@@ -209,7 +209,6 @@ CHOICE_HELP = {
     "Development": "Temporary Modal service; keep this terminal open to keep it running.",
     "Production": "Persistent Modal deployment; continues after the CLI exits.",
     "Calibrate": "Measure model costs on the selected GPU and save a real profile.",
-    "Switch to static": "Serve with a fixed draft budget, without adaptive profile decisions.",
     "Abort setup": "Cancel setup without launching a server.",
 }
 
