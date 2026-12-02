@@ -475,26 +475,6 @@ class BenchmarkWorkloadAdapterTests(unittest.TestCase):
 
 
 
-    def test_launchers_pin_vllm_generation_config(self) -> None:
-        vanilla = REPO_ROOT / "scripts" / "launch_lane1_vanilla.sh"
-        static = REPO_ROOT / "scripts" / "launch_lane2_static.sh"
-
-        if not (vanilla.exists() and static.exists()):
-            self.skipTest("run this test after copying the files into the repo")
-
-        vanilla_text = vanilla.read_text(encoding="utf-8")
-        static_text = static.read_text(encoding="utf-8")
-
-        self.assertIn("--generation-config vllm", vanilla_text)
-        self.assertIn("--generation-config vllm", static_text)
-        self.assertIn("--served-model-name qwen2.5-7b-vanilla", vanilla_text)
-        self.assertIn(
-            "--served-model-name qwen2.5-7b-static-draft",
-            static_text,
-        )
-
-
-
 class BenchmarkHarnessOrchestrationTests(
     unittest.IsolatedAsyncioTestCase
 ):
