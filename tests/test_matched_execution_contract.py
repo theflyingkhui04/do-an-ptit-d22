@@ -10,8 +10,8 @@ from tests._runtime_profiles import a10_runtime_profile
 from flexsds.server.local_runner import LocalServingRunner
 
 A10G_PROFILE_PATH = (
-    Path(__file__).resolve().parents[1] / "experiments" / "runs" / "flexsds_bench" / "flexsds-fast-a10-2611b" / "servers" / "A10" / "hardware_profile.json"
-)  # A10 component calibration (campaign evidence; no longer packaged)
+    Path(__file__).resolve().parent / "fixtures" / "profiles" / "a10_component_calibration.json"
+)  # A10 component calibration (a copy of the campaign evidence kept on develop; no longer packaged)
 
 
 def _base_pair_cfg(**overrides):

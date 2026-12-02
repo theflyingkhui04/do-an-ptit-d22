@@ -1,5 +1,0 @@
-{
-  "artifact_kind": "local attempt accounting; not runtime telemetry",
-  "reason": "Client automount packaging failure; no model execution",
-  "canonical": false
-}

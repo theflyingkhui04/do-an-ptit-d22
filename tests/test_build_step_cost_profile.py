@@ -12,8 +12,8 @@ from experiments import build_step_cost_profile as builder
 from flexsds.core import cost_model as cm
 
 ROOT = Path(__file__).resolve().parents[1]
-# The A10 component calibration, kept in the A10 campaign evidence since it left the package.
-COMPONENT = ROOT / "experiments" / "runs" / "flexsds_bench" / "flexsds-fast-a10-2611b" / "servers" / "A10" / "hardware_profile.json"
+# The A10 component calibration (a test copy of the A10 campaign evidence kept on develop).
+COMPONENT = ROOT / "tests" / "fixtures" / "profiles" / "a10_component_calibration.json"
 PATH_FLAGS = ("--runs-root", "--component-profile", "--summary", "--out-dir")
 
 

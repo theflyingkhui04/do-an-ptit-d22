@@ -60,7 +60,7 @@ def _waiting(who: str, event: dict[str, Any]) -> str:
 
 @lru_cache(maxsize=1)
 def node1_system_prompt() -> str:
-    """Prompt ``node1_extractor.v2``: identical to experiments/configs/w1_v2/system_prompt.md."""
+    """Prompt ``node1_extractor.v2``: identical to experiments/configs/w1_v3/system_prompt.md."""
     return compose_node1_prompt_v2(V1_PROMPT.read_text(encoding="utf-8"),
                                    FULL_RECEIPT_RULES.read_text(encoding="utf-8"))
 

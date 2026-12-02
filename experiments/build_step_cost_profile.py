@@ -4,8 +4,8 @@ openspec r6-step-cost-profile, design §5. The cost of one engine step is read f
 between consecutive scheduling steps (experiments/../serving_steps.jsonl.gz); cells R6 rarely chose
 are filled from the GPU's component profile and marked as estimated.
 
-    python experiments/build_step_cost_profile.py --gpu A10 --campaign flexsds-fast-a10-2611b \
-        --summary experiments/results/flexsds_bench_flexsds-fast-a10-2611b_summary.json \
+    python experiments/build_step_cost_profile.py --gpu A10 --campaign flexsds-r6v2-a10-c832 \
+        --summary experiments/results/flexsds_bench_flexsds-r6v2-a10-c832_summary.json \
         --out-dir src/flexsds/profiles
 
 The component calibration the campaign ran with (servers/<GPU>/hardware_profile.json in its evidence)

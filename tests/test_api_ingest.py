@@ -82,7 +82,7 @@ def test_node1_request_uses_prompt_v2_and_3072_tokens():
     assert request["max_tokens"] == NODE1_MAX_TOKENS == 3072
     assert request["temperature"] == 0.0 and request["seed"] == 42
     assert request["messages"][0]["content"] == node1_system_prompt()
-    package_prompt = (REPO_ROOT / "experiments/configs/w1_v2/system_prompt.md").read_text(encoding="utf-8")
+    package_prompt = (REPO_ROOT / "experiments/configs/w1_v3/system_prompt.md").read_text(encoding="utf-8")
     assert node1_system_prompt() == package_prompt.rstrip("\n")
     ocr_part = request["messages"][1]["content"].split("OCR_TEXT:\n", 1)[1]
     assert OCR_TEXT_PLAIN in ocr_part and not has_vietnamese_marks(ocr_part)

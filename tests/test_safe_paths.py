@@ -10,7 +10,7 @@ ELSEWHERE = Path(os.path.abspath(os.sep)) / "ptit-not-allowed" / "report.json"
 
 
 def test_relative_paths_resolve_against_the_repository():
-    assert contained_path("experiments/configs/w1") == Path(os.path.realpath(REPO_ROOT / "experiments/configs/w1"))
+    assert contained_path("experiments/configs/w1_v3") == Path(os.path.realpath(REPO_ROOT / "experiments/configs/w1_v3"))
 
 
 def test_the_temp_directory_is_allowed(tmp_path):

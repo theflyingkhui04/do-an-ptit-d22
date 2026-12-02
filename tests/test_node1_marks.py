@@ -13,7 +13,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 V1 = (REPO_ROOT / "src/pipeline/prompts/node1_extractor_system.md").read_text(encoding="utf-8")
 RULES = (REPO_ROOT / "src/pipeline/prompts/node1_full_receipt_rules.md").read_text(encoding="utf-8")
 W1_V3 = REPO_ROOT / "experiments/configs/w1_v3/node1_chat_requests.jsonl"
-OCR_A = REPO_ROOT / "experiments/runs/m5_01/20261108-m501-ocrlib-choice/ocr_lib_A.jsonl"
+# A copy of the M5-01 library-OCR evidence (engine A), which is kept on develop.
+OCR_A = REPO_ROOT / "tests/fixtures/m5_01/20261108-m501-ocrlib-choice/ocr_lib_A.jsonl"
 
 
 def jsonl(path: Path) -> list[dict]:

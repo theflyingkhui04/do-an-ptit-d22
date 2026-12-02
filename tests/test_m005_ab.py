@@ -19,6 +19,15 @@ from src.server import t4_rowwise_attention as production
 from src.proposer.controller import AdaptiveDraftController
 
 ROOT = Path(__file__).resolve().parents[1]
+# m005_ab.REFERENCE stays on the M2-03 evidence, which is kept on develop; tests read the two files they need
+# from a copy (frozen_plan.json, pair1-vanilla/run.json).
+REFERENCE_FIXTURE = ROOT / 'tests/fixtures/m2_03/protocol_b_20261018T085118Z_2aad4c00'
+P177_ARCHIVE = ROOT / 'tests/fixtures/m2_03/diagnostics/p177-attention-8c04f23-20261019T075533Z.tar.gz'
+
+
+@pytest.fixture(autouse=True)
+def _reference_copy(monkeypatch):
+    monkeypatch.setattr(ab, 'REFERENCE', REFERENCE_FIXTURE)
 
 
 @pytest.fixture
@@ -109,7 +118,7 @@ def originals():
     data[production.HELPER] = (ROOT / 'tests/fixtures/m203_v030_triton_attention_helpers.py').read_bytes()
     data[sources.SCHEDULER] = subprocess.check_output(['git', '-c', 'safe.directory=' + ROOT.as_posix(),
                                                      'show', '5ae38fd:src/server/adaptive_scheduler.py'])
-    with tarfile.open(ROOT / 'experiments/runs/m2_03/diagnostics/p177-attention-8c04f23-20261019T075533Z.tar.gz') as archive:
+    with tarfile.open(P177_ARCHIVE) as archive:
         name = next(n for n in archive.getnames() if n.endswith('/v1/core/sched/async_scheduler.py'))
         data['v1/core/sched/async_scheduler.py'] = archive.extractfile(name).read()
     return {n: data[n] for n in sources.HASHES}

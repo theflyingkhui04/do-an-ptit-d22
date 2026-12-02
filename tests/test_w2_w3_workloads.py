@@ -20,8 +20,8 @@ def read_jsonl(path: Path) -> list[dict]:
 class W2W3WorkloadPackageTests(unittest.TestCase):
     def test_w2_w3_packages_have_replayable_chat_requests(self) -> None:
         cases = {
-            "w2": ("w2_text_to_sql", "w2.m1_03.v1", 96),
-            "w3": ("w3_free_analysis", "w3.m1_03.v1", 192),
+            "w2_v2": ("w2_text_to_sql", "w2.m1_03.v2", 96),
+            "w3_v2": ("w3_free_analysis", "w3.m1_03.v2", 768),
         }
 
         for folder, (workload_id, dataset_version, max_tokens) in cases.items():

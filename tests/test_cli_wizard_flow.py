@@ -261,9 +261,9 @@ def test_profile_table_mode_names_where_the_costs_come_from(monkeypatch, capsys,
 
     root = Path(__file__).resolve().parents[1]
     packaged = root / 'src' / 'flexsds' / 'profiles'
-    runs = root / 'experiments' / 'runs' / 'flexsds_bench'
-    a10_component = runs / 'flexsds-fast-a10-2611b' / 'servers' / 'A10' / 'hardware_profile.json'  # no mode field
-    t4_component = runs / 'flexsds-fast-t4-2711c' / 'servers' / 'T4' / 'hardware_profile.json'  # mode full
+    fixtures = root / 'tests' / 'fixtures' / 'profiles'
+    a10_component = fixtures / 'a10_component_calibration.json'  # no mode field
+    t4_component = fixtures / 't4_component_calibration.json'  # mode full
     bundled, user = tmp_path / 'bundled', tmp_path / 'user'
     bundled.mkdir()
     user.mkdir()

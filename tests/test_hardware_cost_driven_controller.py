@@ -8,8 +8,8 @@ import pytest
 from tests._runtime_profiles import a10_runtime_profile
 
 A10G_PROFILE_PATH = (
-    Path(__file__).resolve().parents[1] / "experiments" / "runs" / "flexsds_bench" / "flexsds-fast-a10-2611b" / "servers" / "A10" / "hardware_profile.json"
-)  # A10 component calibration (campaign evidence; no longer packaged)
+    Path(__file__).resolve().parent / "fixtures" / "profiles" / "a10_component_calibration.json"
+)  # A10 component calibration (a copy of the campaign evidence kept on develop; no longer packaged)
 
 
 def test_inspect_monotonicity_detects_a10g_small_batch_inversions():

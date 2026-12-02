@@ -15,11 +15,11 @@ L4 = HardwareInfo(device_name="NVIDIA L4", sm_architecture="sm_89", total_vram_m
 from flexsds.core.step_profile import STEP_SCHEMA, make_step_profile
 
 PROFILES = Path(__file__).resolve().parents[1] / "src" / "flexsds" / "profiles"
-RUNS = Path(__file__).resolve().parents[1] / "experiments" / "runs" / "flexsds_bench"
-# Component calibrations left the package (one profile per card); the campaign evidence keeps them.
-A10_COMPONENT = RUNS / "flexsds-fast-a10-2611b" / "servers" / "A10" / "hardware_profile.json"
-T4_COMPONENT = RUNS / "flexsds-fast-t4-2711c" / "servers" / "T4" / "hardware_profile.json"
-A100_COMPONENT = RUNS / "flexsds-fast-a100-2711b" / "servers" / "A100" / "hardware_profile.json"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "profiles"
+# Component calibrations left the package (one profile per card); tests use copies of the campaign evidence.
+A10_COMPONENT = FIXTURES / "a10_component_calibration.json"
+T4_COMPONENT = FIXTURES / "t4_component_calibration.json"
+A100_COMPONENT = FIXTURES / "a100_component_calibration.json"
 # The packaged L40S profile (a bootstrap step profile since 29/11) stands in as the source of an L40S table.
 L40S_COMPONENT = sorted(PROFILES.glob("profile_sm_89_remote_l40s_step_*.json"))[0]
 

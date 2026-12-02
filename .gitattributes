@@ -9,3 +9,5 @@
 # Experiment evidence is compared byte for byte (benchmark collection, sha256 sidecars): never convert line endings
 experiments/runs/** -text
 experiments/results/** -text
+# Test fixtures are copies of such evidence and pinned upstream sources, also checked byte for byte
+tests/fixtures/** -text

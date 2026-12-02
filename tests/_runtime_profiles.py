@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-A10_COMPONENT = ROOT / "experiments" / "runs" / "flexsds_bench" / "flexsds-fast-a10-2611b" / "servers" / "A10" / "hardware_profile.json"
+A10_COMPONENT = ROOT / "tests" / "fixtures" / "profiles" / "a10_component_calibration.json"
 
 
 def bootstrap(component: dict) -> dict:

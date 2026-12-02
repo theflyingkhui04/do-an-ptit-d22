@@ -361,29 +361,31 @@ def test_resolve_max_model_len():
         lanes.build_vllm_args("vanilla", max_model_len=5000)
 
 
-def test_w1_v2_is_a_candidate_workload_outside_the_campaigns():
-    assert "W1_V2" not in lanes.BENCH_WORKLOADS
-    assert lanes.workload_file("W1_V2") == "experiments/configs/w1_v2/node1_chat_requests.jsonl"
-    assert lanes.workload_file("W1") == lanes.BENCH_WORKLOADS["W1"]
-    assert (ROOT / lanes.workload_file("W1_V2")).is_file()
+def test_w1_v3_is_a_candidate_workload_outside_the_campaigns():
+    assert "W1_V3" not in lanes.BENCH_WORKLOADS
+    assert lanes.workload_file("W1_V3") == "experiments/configs/w1_v3/node1_chat_requests.jsonl"
+    assert lanes.workload_file("W2") == lanes.BENCH_WORKLOADS["W2"]
+    assert (ROOT / lanes.workload_file("W1_V3")).is_file()
     with pytest.raises(ValueError):
         lanes.workload_file("W9")
 
     args = lanes.bench_harness_args(
         "vanilla", base_url="https://x.test/v1", server_env_json="/a/server_env.json",
         raw_out="/a/raw.jsonl", summary_csv="/a/h.csv", experiment_id="m5-01",
-        workload="W1_V2", concurrency=1, repeats=1, num_requests=8,
+        workload="W1_V3", concurrency=1, repeats=1, num_requests=8,
     )
     flags = dict(zip(args, args[1:]))
-    assert flags["--workload"] == "W1_V2"
-    assert flags["--workload-file"] == "experiments/configs/w1_v2/node1_chat_requests.jsonl"
+    assert flags["--workload"] == "W1_V3"
+    assert flags["--workload-file"] == "experiments/configs/w1_v3/node1_chat_requests.jsonl"
 
 
-def test_w1_v2_label_maps_to_the_w1_package_id():
+def test_w1_v3_label_maps_to_the_w1_package_id():
     from experiments.workload_adapter import validate_workload_label
 
-    assert validate_workload_label("W1_V2", "w1_node1_invoice_extraction") == "W1_V2"
-    assert validate_workload_label("w1_v2", "w1_node1_invoice_extraction") == "W1_V2"
+    assert validate_workload_label("W1_V3", "w1_node1_invoice_extraction") == "W1_V3"
+    assert validate_workload_label("w1_v3", "w1_node1_invoice_extraction") == "W1_V3"
+    with pytest.raises(ValueError):  # the W1_V2 package left the product
+        validate_workload_label("W1_V2", "w1_node1_invoice_extraction")
 
 
 # [M5-01 web demo] the demo lanes run as their own Modal application.

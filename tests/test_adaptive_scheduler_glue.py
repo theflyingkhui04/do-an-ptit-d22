@@ -25,7 +25,9 @@ def _full_step_telemetry(monkeypatch):
 
 
 
-PINNED_SCHEDULER = (Path(__file__).resolve().parents[1] / "experiments/runs/m2_03"
+# Unmodified vLLM 0.30.0 sources pinned by the M2-03 and M4-02-04 evidence (kept on develop); tests use copies.
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+PINNED_SCHEDULER = (FIXTURES / "m2_03"
     / "boundary279_20261018T132244Z_15f4dae9/vllm-originals/v1/core/sched/scheduler.py")
 
 
@@ -888,9 +890,9 @@ def test_duplicate_feedback_and_retirement_exception_cleanup(scheduler_module, m
 
 
 def installed_capture():
-    path = PINNED_SCHEDULER.parents[6] / "m4_02_04/20261110-async-lineage-design/installed/vllm"
+    path = FIXTURES / "m4_02_04/20261110-async-lineage-design/installed/vllm"
     if not path.is_dir():
-        pytest.skip("optional pinned installed-source cache unavailable; not a runtime test")
+        pytest.skip("pinned installed-source fixture unavailable; not a runtime test")
     return path
 
 
@@ -1068,7 +1070,7 @@ def test_source_gate_against_captured_installed_bytes(scheduler_module, monkeypa
     # Use the production verifier, without importing an installed engine.
     capture = installed_capture()
     import hashlib
-    manifest = json.loads((PINNED_SCHEDULER.parents[7] / "scalar_vllm_source_manifest.json").read_text())
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "experiments" / "scalar_vllm_source_manifest.json").read_text())
     for record in manifest["files"]:
         assert hashlib.sha256((capture.parent / record["path"]).read_bytes()).hexdigest() == record["sha256"]
 

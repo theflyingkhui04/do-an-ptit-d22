@@ -97,10 +97,10 @@ def test_patch_script_only_patches_the_installed_vllm(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------
 # Serving requirements per workload
 # --------------------------------------------------------------------------
-def test_serving_requirements_default_and_w1_v2():
-    assert lanes.workload_serving("W1") == {"max_model_len": 4096, "timeout_s": None, "vllm_runtime": None}
-    assert lanes.workload_serving("W3") == lanes.workload_serving("W1")
-    assert lanes.workload_serving("W1_V2") == {
+def test_serving_requirements_default_and_w1_v3():
+    assert lanes.workload_serving("W2") == {"max_model_len": 4096, "timeout_s": None, "vllm_runtime": None}
+    assert lanes.workload_serving("W3") == lanes.workload_serving("W2")
+    assert lanes.workload_serving("W1_V3") == {
         "max_model_len": 8192, "timeout_s": 600, "vllm_runtime": "backport-55708"}
     with pytest.raises(ValueError):
         lanes.workload_serving("W9")
@@ -121,23 +121,18 @@ def harness_flags(workload: str) -> tuple[list[str], dict[str, str]]:
     return args, dict(zip(args, args[1:]))
 
 
-def test_only_w1_v2_harness_gets_a_longer_request_timeout():
+def test_only_w1_v3_harness_gets_a_longer_request_timeout():
     import sys
     from unittest.mock import patch as mock_patch
 
     from experiments import benchmark_harness as harness
 
-    args, flags = harness_flags("W1_V2")
+    args, flags = harness_flags("W1_V3")
     assert flags["--timeout-s"] == "600"
     with mock_patch.object(sys, "argv", ["harness", *args]):
         assert harness.parse_args().timeout_s == 600.0
-    args, _ = harness_flags("W1")
+    args, _ = harness_flags("W2")
     assert "--timeout-s" not in args
-
-
-# --------------------------------------------------------------------------
-# Cell validation for W1_V2
-# --------------------------------------------------------------------------
 
 
 # --------------------------------------------------------------------------
@@ -150,7 +145,7 @@ def test_w1_v3_is_a_candidate_with_the_same_serving_needs():
     from experiments.workload_adapter import validate_workload_label
 
     assert lanes.workload_file("W1_V3") == "experiments/configs/w1_v3/node1_chat_requests.jsonl"
-    assert lanes.workload_serving("W1_V3") == lanes.workload_serving("W1_V2")
+    assert lanes.workload_serving("W1_V3")["max_model_len"] == 8192
     assert "W1_V3" not in lanes.BENCH_WORKLOADS
     assert validate_workload_label("W1_V3", "w1_node1_invoice_extraction") == "W1_V3"
 

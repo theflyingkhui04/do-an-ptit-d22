@@ -12,9 +12,10 @@ from src.proposer.controller import BudgetController, CostProfile
 @pytest.fixture
 def l4_profile_path() -> Path:
     repo_root = Path(__file__).resolve().parent.parent
-    profile_path = repo_root / "experiments" / "results" / "hardware_profile_l4.json"
+    # M3-02 component calibration of an NVIDIA L4 (evidence kept on develop), copied as a test fixture.
+    profile_path = repo_root / "tests" / "fixtures" / "profiles" / "hardware_profile_l4.json"
     if not profile_path.exists():
-        pytest.skip("hardware_profile_l4.json not found, run scripts/generate_l4_hardware_profile.py first")
+        pytest.skip("tests/fixtures/profiles/hardware_profile_l4.json is missing")
     return profile_path
 
 

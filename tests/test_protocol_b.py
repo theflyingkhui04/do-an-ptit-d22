@@ -223,11 +223,14 @@ def test_frozen_plan(tmp_path):
     # Windows autocrlf changes working-tree bytes. Use immutable Git blobs in an
     # isolated fixture, exactly as an LF Linux checkout; never normalize inputs
     # inside the production hash guard or modify the user's frozen packages.
+    # W1 v1 left the repository; its two pinned files are kept byte for byte as test fixtures.
+    copies = Path(__file__).resolve().parent / "fixtures" / "configs"
     for relative, _, _, _ in pb.WORKLOADS.values():
         request_path = pb.ROOT / "experiments/configs" / relative
         for path in (request_path, request_path.parent / "package_manifest.json"):
             name = path.relative_to(pb.ROOT).as_posix()
-            data = subprocess.check_output([
+            copy = copies / path.relative_to(pb.ROOT / "experiments/configs")
+            data = copy.read_bytes() if copy.is_file() else subprocess.check_output([
                 "git", "-c", f"safe.directory={pb.ROOT.as_posix()}", "show", f"HEAD:{name}"],
                 cwd=pb.ROOT)
             destination = tmp_path / name
