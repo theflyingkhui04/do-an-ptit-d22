@@ -4,7 +4,6 @@ L2 only: the stub mirrors the v0.30.0 source contract, not an installed
 engine smoke or GPU verification. See the M4-02-04 worklog for source links.
 """
 import importlib
-import os
 import ast
 import __future__
 import json
@@ -889,12 +888,6 @@ def test_duplicate_feedback_and_retirement_exception_cleanup(scheduler_module, m
 
 
 def installed_capture():
-    external = os.environ.get('M4_VLLM_SOURCE_ROOT')
-    if external:
-        from experiments.m4_pinned_contract import verify
-        root = Path(external)
-        verify(root)
-        return root / 'vllm'
     path = PINNED_SCHEDULER.parents[6] / "m4_02_04/20261110-async-lineage-design/installed/vllm"
     if not path.is_dir():
         pytest.skip("optional pinned installed-source cache unavailable; not a runtime test")

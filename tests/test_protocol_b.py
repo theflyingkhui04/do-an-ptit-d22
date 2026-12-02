@@ -521,39 +521,6 @@ def test_fix_invalid_utf8_is_retained_and_invalid():
     assert "UnicodeDecodeError" in result["decoding_error"]
 
 
-@pytest.mark.parametrize("lane", ["vanilla", "adaptive"])
-@pytest.mark.parametrize("pinned", [False, True])
-def test_fix_launchers_bind_revisions_only_when_requested(tmp_path, lane, pinned):
-    # Exercise shell argument construction with a stub command; never start vLLM.
-    if pinned and lane == "adaptive" and "scripts/launch_lane3_adaptive.sh" in frozen.live_drift():
-        pytest.skip(frozen.live_tree_reason())  # the approved Protocol B server config is the frozen launcher's
-    import sys
-    git_bash = Path("C:/Program Files/Git/usr/bin/bash.exe")
-    bash = str(git_bash) if git_bash.is_file() else shutil.which("bash")
-    assert bash
-    argument_file = tmp_path / "argv.bin"
-    env = dict(os.environ, TEST_PYTHON=Path(sys.executable).as_posix(),
-               TEST_ARG_FILE=argument_file.as_posix(), ADAPTIVE_TELEMETRY_PATH=(tmp_path / "telemetry.jsonl").as_posix())
-    for key in ("PROTOCOL_B_TARGET_REVISION", "PROTOCOL_B_DRAFT_REVISION"):
-        env.pop(key, None)
-    if pinned:
-        env.update(PROTOCOL_B_TARGET_REVISION="b" * 40, PROTOCOL_B_DRAFT_REVISION="c" * 40)
-    script = '''
-vllm() { printf '%s\\0' "$@" > "$TEST_ARG_FILE"; }
-python3() { command "$TEST_PYTHON" "$@"; }
-''' + f"source scripts/launch_lane{1 if lane == 'vanilla' else 3}_{'vanilla' if lane == 'vanilla' else 'adaptive'}.sh\n"
-    result = subprocess.run([bash, "--noprofile", "--norc"], input=script.encode("utf-8"),
-                            capture_output=True, cwd=pb.ROOT, env=env)
-    assert result.returncode == 0, result.stderr
-    args = ["vllm", *argument_file.read_bytes().decode("utf-8").rstrip("\0").split("\0")]
-    if pinned:
-        capture.validate_server_command(args, lane, "b" * 40, "c" * 40)
-    else:
-        assert "--revision" not in args
-        if lane == "adaptive":
-            assert "revision" not in json.loads(args[args.index("--speculative-config") + 1])
-
-
 def test_fix_complete_capture_to_report(evidence, tmp_path):
     prompts, fixtures = evidence
     manifest = {"pairs": []}

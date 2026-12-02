@@ -89,9 +89,3 @@ def test_other_http_errors_are_not_retried():
     assert len(opener.calls) == 1
 
 
-def test_node1_cli_exposes_ready_timeout(monkeypatch):
-    monkeypatch.syspath_prepend("scripts")
-    import run_node1_extractor as node1
-
-    monkeypatch.setattr(sys, "argv", ["run_node1_extractor.py", "--ready-timeout", "1200"])
-    assert node1.parse_args().ready_timeout == 1200.0

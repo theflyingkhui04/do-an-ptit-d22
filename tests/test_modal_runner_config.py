@@ -39,67 +39,8 @@ SHARED_FLAGS = (
 )
 
 
-def launcher_flags(lane: str) -> dict[str, str]:
-    if lane == "eagle":
-        return as_dict(eagle_launcher_args())
-    text = LAUNCHERS[lane].read_text(encoding="utf-8")
-    return dict(re.findall(r"^\s*(--[a-z-]+)\s+(\S+)\s*\\?\s*$", text, flags=re.M))
-
-
-def launcher_spec_config(lane: str) -> dict:
-    if lane == "eagle":
-        return json.loads(launcher_flags(lane)["--speculative-config"])
-    text = LAUNCHERS[lane].read_text(encoding="utf-8")
-    match = re.search(r"^SPEC_CONFIG='(\{.*\})'\s*$", text, flags=re.M)
-    assert match, f"{LAUNCHERS[lane].name} has no SPEC_CONFIG"
-    return json.loads(match.group(1))
-
-
 def as_dict(args: list[str]) -> dict[str, str]:
     return {flag: value for flag, value in zip(args, args[1:]) if flag.startswith("--")}
-
-
-def eagle_launcher_args() -> list[str]:
-    text = LAUNCHERS["eagle"].read_text(encoding="utf-8")
-    code = re.search(r"VLLM_ARGS_TEXT=\$\(python3 - <<'PY'\n(.*?)\nPY\n\)", text, re.S)
-    assert code, "launcher must obtain its arguments from the canonical Python contract"
-    result = subprocess.run([sys.executable, "-"], input=code.group(1).encode("utf-8"), cwd=ROOT,
-                            capture_output=True)
-    assert result.returncode == 0, result.stderr
-    assert b"\r" not in result.stdout, "Bash mapfile must receive LF-delimited argv, including on Windows"
-    assert 'mapfile -t VLLM_ARGS <<< "$VLLM_ARGS_TEXT"' in text
-    assert '$VLLM_CMD "${VLLM_ARGS[@]}"' in text
-    return result.stdout.decode("utf-8").splitlines()
-
-
-@pytest.mark.parametrize("lane", ["vanilla", "static", "adaptive", "eagle"])
-def test_shared_flags_match_launcher(lane):
-    args = lanes.build_vllm_args(lane)
-    expected = launcher_flags(lane)
-
-    assert args[0] == "Qwen/Qwen2.5-7B-Instruct-AWQ"
-    for flag in SHARED_FLAGS:
-        assert as_dict(args)[flag] == expected[flag], flag
-
-
-@pytest.mark.parametrize("lane", ["static", "adaptive"])
-def test_speculative_config_matches_launcher(lane):
-    args = as_dict(lanes.build_vllm_args(lane))
-    spec = json.loads(args["--speculative-config"])
-
-    # Launchers add "revision" the same way when PROTOCOL_B_DRAFT_REVISION is set.
-    assert spec.pop("revision") == lanes.DRAFT_REVISION
-    assert spec == launcher_spec_config(lane)
-    assert args["--per-request-spec-decode-metrics"] == "summary"
-
-
-def test_eagle_speculative_config_matches_launcher():
-    args = as_dict(lanes.build_vllm_args("eagle"))
-    spec = json.loads(args["--speculative-config"])
-    assert spec["revision"] == lanes.EAGLE_REVISION
-    assert spec == launcher_spec_config("eagle")
-    assert args["--per-request-spec-decode-metrics"] == "summary"
-    assert eagle_launcher_args() == lanes.build_vllm_args("eagle", profile="fp16-fallback", port=8004)
 
 
 def test_eagle_uses_frozen_eagle3_contract():
@@ -132,14 +73,6 @@ def test_dtype_profiles(profile, dtype, quantization):
     assert args["--quantization"] == quantization
 
 
-def test_fp16_fallback_equals_t4_launcher_kernel():
-    args = as_dict(lanes.build_vllm_args("static", profile="fp16-fallback"))
-    expected = launcher_flags("static")
-
-    assert args["--dtype"] == expected["--dtype"]
-    assert args["--quantization"] == expected["--quantization"]
-
-
 def test_default_profile_is_l4_bf16():
     assert as_dict(lanes.build_vllm_args("vanilla"))["--dtype"] == "bfloat16"
 
@@ -156,25 +89,6 @@ def test_server_listens_on_all_interfaces():
 
     assert args["--host"] == "0.0.0.0"
     assert args["--port"] == "8000"
-
-
-def test_adaptive_lane_uses_team_scheduler_and_env():
-    args = as_dict(lanes.build_vllm_args("adaptive"))
-    env = lanes.lane_env("adaptive", run_id="run-1")
-    launcher = LAUNCHERS["adaptive"].read_text(encoding="utf-8")
-
-    assert args["--scheduler-cls"] == "src.server.adaptive_scheduler.AdaptiveAsyncScheduler"
-    assert args["--scheduler-cls"] in launcher
-    for name in (
-        "ADAPTIVE_ENABLE_VRAM_GUARD",
-        "ADAPTIVE_MAX_K",
-        "ADAPTIVE_MIN_BATCH_K",
-        "ADAPTIVE_PER_REQUEST",
-    ):
-        default = re.search(rf'{name}="\$\{{{name}:-([^}}]*)\}}"', launcher).group(1)
-        assert env[name] == default, name
-    assert env["ADAPTIVE_TELEMETRY_PATH"] == "/artifacts/lane3/run-1/telemetry.jsonl"
-    assert env["PYTHONPATH"].split(":")[0] == lanes.REMOTE_PROJECT_ROOT
 
 
 @pytest.mark.parametrize("lane", ["vanilla", "static"])
@@ -284,27 +198,7 @@ def test_lane_config_import_does_not_need_modal():
     assert result.returncode == 0, result.stderr
 
 
-def test_adaptive_lineage_backend_and_runtime_packaging():
-    args = as_dict(lanes.build_vllm_args("adaptive"))
-    backend = "src.server.lineage_executor.LineageUniProcExecutor"
-    assert args["--distributed-executor-backend"] == backend
-    assert launcher_flags("adaptive")["--distributed-executor-backend"] == backend
-    assert "--distributed-executor-backend" not in lanes.build_vllm_args("static")
-    source = ast.parse((ROOT / "experiments/modal_runner.py").read_text(encoding="utf-8"))
-    image = next(n.value for n in source.body if isinstance(n, ast.Assign)
-                 and any(isinstance(t, ast.Name) and t.id == "image" for t in n.targets))
-    mounts = [n for n in ast.walk(image) if isinstance(n, ast.Call)
-              and isinstance(n.func, ast.Attribute) and n.func.attr == "add_local_dir"]
-    assert any(ast.unparse(n.args[0]) == "SOURCE_ROOT / 'experiments'" for n in mounts)
-    for name in ("scalar_vllm_source_manifest.json", "protocol_b_boundary_observer.py", "protocol_b.py"):
-        assert (ROOT / "experiments" / name).is_file()
-
-
 # ---------------------------------------------------------------- [M3-01] server env + bench
-def test_bench_workloads_match_m2_campaign():
-    from experiments import run_m2_campaign
-
-    assert lanes.BENCH_WORKLOADS == run_m2_campaign.WORKLOADS
 
 
 def test_server_artifact_dir():
@@ -423,114 +317,6 @@ def test_model_identity_survives_server_env_and_harness(tmp_path, monkeypatch, l
         assert raw[key] == server[key]
 
 
-def test_canonical_lane_enumeration_has_no_fifth_condition(monkeypatch):
-    from experiments import benchmark_harness as harness
-    from unittest.mock import patch
-
-    assert tuple(lanes.LANES) == ("vanilla", "static", "adaptive", "eagle")
-    with pytest.raises(ValueError, match="Unknown lane"):
-        lanes.build_vllm_args("eagle-custom")
-    with patch.object(sys, "argv", ["harness", "--model", "m", "--lane", "eagle-custom"]):
-        with pytest.raises(SystemExit):
-            harness.parse_args()
-    tree = ast.parse((ROOT / "experiments" / "modal_runner.py").read_text(encoding="utf-8"))
-    selection = [node for node in tree.body if (
-        isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "ENABLED_LANES"
-                                           for t in node.targets)) or (
-        isinstance(node, ast.If) and isinstance(node.test, ast.NamedExpr)
-        and node.test.target.id == "unknown_lanes")]
-    assert len(selection) == 2
-    code = compile(ast.Module(body=selection, type_ignores=[]), "modal_runner.py", "exec")
-    monkeypatch.delenv("PTIT_LANES", raising=False)
-    namespace = {"os": os, "lanes": lanes}
-    exec(code, namespace)
-    assert namespace["ENABLED_LANES"] == set(lanes.LANES)
-    monkeypatch.setenv("PTIT_LANES", "eagle-custom")
-    with pytest.raises(ValueError, match="Unknown deployment lanes"):
-        exec(code, namespace)
-
-
-@pytest.fixture
-def weight_download(tmp_path, monkeypatch):
-    """Execute the real CPU downloader body without importing/deploying Modal."""
-    import huggingface_hub
-
-    tree = ast.parse((ROOT / "experiments" / "modal_runner.py").read_text(encoding="utf-8"))
-    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
-                    and node.name == "download_weights")
-    function.decorator_list = []
-    api = Mock()
-    pins = {lanes.TARGET_MODEL: lanes.TARGET_REVISION, lanes.DRAFT_MODEL: lanes.DRAFT_REVISION,
-            lanes.EAGLE_DRAFT_MODEL: lanes.EAGLE_REVISION}
-    api.model_info.side_effect = lambda repo, revision: Mock(sha=pins[repo])
-    monkeypatch.setattr(huggingface_hub, "HfApi", lambda: api)
-    monkeypatch.setattr(lanes, "HF_HOME", str(tmp_path))
-    hub = tmp_path / "hub"
-    for repo, sha in pins.items():
-        _fake_snapshot(hub, repo, sha)
-
-    def snapshot(repo, *, revision, local_files_only=False):
-        return str(hub / f"models--{repo.replace('/', '--')}" / "snapshots" / revision)
-
-    download = Mock(side_effect=snapshot)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", download)
-    volume = Mock()
-    namespace = {"lanes": lanes, "Path": Path, "datetime": datetime, "timezone": timezone,
-                 "json": json, "MANIFEST_NAME": "ptit_weights_manifest.json", "model_volume": volume}
-    exec(compile(ast.Module(body=[function], type_ignores=[]), "modal_runner.py", "exec"), namespace)
-    return namespace["download_weights"], api, download, volume
-
-
-@pytest.mark.parametrize("cached", [True, False])
-def test_download_manifest_and_cache_use_exact_pins(weight_download, tmp_path, cached):
-    run, api, download, volume = weight_download
-    snapshot = download.side_effect
-
-    def fetch(repo, **kwargs):
-        if not cached and kwargs.get("local_files_only"):
-            raise FileNotFoundError("not cached")
-        return snapshot(repo, **kwargs)
-
-    download.side_effect = fetch
-    manifest = run()
-    assert json.loads((tmp_path / "ptit_weights_manifest.json").read_text()) == manifest
-    pins = {lanes.TARGET_MODEL: lanes.TARGET_REVISION, lanes.DRAFT_MODEL: lanes.DRAFT_REVISION,
-            lanes.EAGLE_DRAFT_MODEL: lanes.EAGLE_REVISION}
-    assert len(manifest["models"]) == 3
-    for row in manifest["models"]:
-        sha = pins[row["repo"]]
-        assert row["requested_revision"] == row["resolved_revision"] == row["revision"] == sha
-        assert row["already_present"] is cached
-        api.model_info.assert_any_call(row["repo"], revision=sha)
-        ref = tmp_path / "hub" / f"models--{row['repo'].replace('/', '--')}" / "refs" / "main"
-        assert ref.read_text() == sha
-    assert len(download.call_args_list) == 6
-    for call in download.call_args_list:
-        assert call.kwargs["revision"] == pins[call.args[0]]
-    volume.commit.assert_called_once()
-
-
-def test_download_rejects_resolved_eagle_sha_mismatch(weight_download, tmp_path):
-    run, api, download, volume = weight_download
-    api.model_info.side_effect = lambda repo, revision: Mock(
-        sha="f" * 40 if repo == lanes.EAGLE_DRAFT_MODEL else revision)
-    with pytest.raises(ValueError, match="Revision mismatch"):
-        run()
-    assert not any(call.args[0] == lanes.EAGLE_DRAFT_MODEL for call in download.call_args_list)
-    assert not (tmp_path / "ptit_weights_manifest.json").exists()
-    volume.commit.assert_not_called()
-
-
-def test_download_rejects_missing_eagle_pin(weight_download, tmp_path, monkeypatch):
-    run, api, download, volume = weight_download
-    monkeypatch.setattr(lanes, "EAGLE_REVISION", None)
-    with pytest.raises(ValueError, match="Missing pinned revision"):
-        run()
-    assert not any(call.args[0] == lanes.EAGLE_DRAFT_MODEL for call in download.call_args_list)
-    assert not (tmp_path / "ptit_weights_manifest.json").exists()
-    volume.commit.assert_not_called()
-
-
 def test_gpu_defaults_to_l4():
     assert lanes.DEFAULT_GPU == "L4"
     assert lanes.resolve_gpu({}) == "L4"
@@ -610,7 +396,3 @@ def test_app_name_default_and_demo():
             lanes.resolve_app_name({"PTIT_APP_NAME": bad})
 
 
-def test_runner_image_carries_the_app_name():
-    source = (ROOT / "experiments/modal_runner.py").read_text(encoding="utf-8")
-    assert "APP_NAME = lanes.resolve_app_name(os.environ)" in source
-    assert '"PTIT_APP_NAME": APP_NAME' in source

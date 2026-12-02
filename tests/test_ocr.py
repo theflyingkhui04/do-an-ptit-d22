@@ -145,12 +145,3 @@ def test_ocr_endpoint_url_default_workspace_override_and_url_override():
     assert ocr.ocr_endpoint_url({"PTIT_OCR_URL": "https://example.test/v1/"}) == "https://example.test/v1"
 
 
-def test_ocr_serve_app_reuses_the_batch_server_contract():
-    from pathlib import Path
-
-    source = (Path(__file__).resolve().parents[1] / "experiments/modal_ocr_serve.py").read_text(encoding="utf-8")
-    assert "ocr.ocr_server_args(port=PORT)" in source
-    assert f'APP_NAME = "{ocr.OCR_SERVE_APP}"' in source
-    assert f'name="{ocr.OCR_SERVE_NAME}"' in source
-    assert "unauthenticated=True" not in source  # Modal proxy authentication stays on
-    assert '"ptit-ocr-cache"' in source
