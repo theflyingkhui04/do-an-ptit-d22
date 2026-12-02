@@ -147,3 +147,15 @@ def test_monitor_step_column_uses_the_schedule_sequence():
     bare = {"lane": "adaptive", "executed_draft_token_count": 2, "accepted_draft_token_count": 1, "alpha_ema": 0.5}
     line = TelemetryMonitor.format_record(bare)
     assert "Step -" not in line and "accepted=1/2" in line
+
+
+def test_monitor_reads_compact_records():
+    plan = {"record_type": "step_plan", "lane": "adaptive", "plan_sequence": 77, "concurrency_batch_b": 8,
+            "batch_k_selected": 3, "reason": "hold", "batch_probe": False}
+    line = TelemetryMonitor.format_record(plan)
+    assert "Plan 77" in line and "B=8" in line and "K=3" in line and "hold" in line
+    feedback = {"record_type": "step_feedback", "lane": "adaptive", "source_plan_sequence": 77, "n": 8,
+                "drafted": 24, "accepted": 11, "tested": 17}
+    line = TelemetryMonitor.format_record(feedback)
+    assert "Plan 77" in line and "accepted=11/24" in line and "n=8" in line
+    assert TelemetryMonitor.format_record({"record_type": "step_schedule", "lane": "adaptive"}) is None

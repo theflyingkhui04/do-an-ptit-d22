@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -23,6 +24,7 @@ except ModuleNotFoundError:
         get_tree_topology,
     )
 
+logger = logging.getLogger(__name__)
 PROFILES_DIR = Path(__file__).resolve().parent.parent / "profiles"
 USER_PROFILES_DIR = Path.home() / ".flexsds" / "profiles"
 
@@ -449,13 +451,92 @@ def validate_measured_profile(data, hardware=None, target_model=None, draft_mode
     return data
 
 
+COMPONENT_SCHEMA = "flexsds-component-v2"  # calibration output format only; converted, never used at runtime
+STEP_SCHEMA = "flexsds-step-v1"
+MEASURED_SCHEMAS = (STEP_SCHEMA,)  # the only runtime profile format (design §15)
+COMPONENT_HINT = ("Component calibration profiles are no longer runtime profiles; "
+                  "convert this file with `flexsds profile import <file>`")
+
+
+def _check_identity(meta, models, hardware, target_model, draft_model):
+    if hardware and meta['sm_architecture'] != hardware.sm_architecture:
+        raise ValueError('Profile GPU architecture mismatch')
+    if hardware and hardware.is_cuda_available:
+        from flexsds.core.hardware import matches_gpu_label
+        expected_label = getattr(hardware, "gpu_match_label", None) or hardware.device_name.removeprefix("Remote ")
+        if not matches_gpu_label(expected_label, meta['device']):
+            raise ValueError('Profile GPU model mismatch')
+    if target_model and models['target'] != target_model:
+        raise ValueError('Profile target model mismatch')
+    if draft_model and models['draft'] != draft_model:
+        raise ValueError('Profile draft model mismatch')
+
+
+def validate_step_profile(data, hardware=None, target_model=None, draft_model=None):
+    """Rebuild the engine-step matrix from the preserved telemetry cells (openspec r6-step-cost-profile)."""
+    from flexsds.core.step_profile import BATCHES, BUDGETS, STEP_SEMANTICS, build_step_matrix, evidence_digest
+    meta = data.get('metadata', {})
+    status = meta.get('measurement_status')
+    if meta.get('schema') != STEP_SCHEMA or status not in ('measured', 'bootstrap'):
+        raise ValueError('Profile lacks verified empirical evidence; recalibrate')
+    if meta.get('cost_semantics') != STEP_SEMANTICS or not meta.get('device') or not meta.get('sm_architecture'):
+        raise ValueError('Step profile identity incomplete')
+    if data.get('grid') != {"batches": list(BATCHES), "candidate_budgets": list(BUDGETS)}:
+        raise ValueError('Step profile grid differs from the step-profile grid')
+    evidence = data.get('evidence', {})
+    try:
+        matrix, fills = build_step_matrix(evidence['cells'], evidence['component_matrix'])
+        digest = evidence_digest(evidence)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError('Malformed step-profile evidence') from exc
+    if data.get('cost_matrix_ms') != matrix or evidence.get('fills') != fills:
+        raise ValueError('Profile cost_matrix_ms differs from telemetry evidence')
+    if status == 'bootstrap' and (evidence.get('cells') or 'component_evidence' not in evidence):
+        raise ValueError('Bootstrap profile must come from a component calibration only')
+    if 'component_evidence' in evidence:
+        # The component matrix behind estimated cells is reproduced from the raw calibration samples.
+        from flexsds.core.calibration import build_profile
+        raw = evidence['component_evidence']
+        try:
+            rebuilt = build_profile(raw['config'], raw['groups'], evidence['component_grid']['batches'])
+        except (KeyError, TypeError, IndexError, ValueError) as exc:
+            raise ValueError('Malformed component calibration evidence') from exc
+        if rebuilt['cost_matrix_ms'] != evidence['component_matrix'] or rebuilt['models'] != data.get('models'):
+            raise ValueError('Component calibration evidence differs from the profile')
+        if rebuilt['metadata']['device'] != meta.get('device'):
+            raise ValueError('Component calibration device mismatch')
+    if meta.get('raw_sha256') != digest:
+        raise ValueError('Profile raw_sha256 identity mismatch')
+    if not isinstance(data.get('models'), dict) or 'target' not in data['models'] or 'draft' not in data['models']:
+        raise ValueError('Step profile models missing')
+    _check_identity(meta, data['models'], hardware, target_model, draft_model)
+    return data
+
+
+def validate_profile(data, hardware=None, target_model=None, draft_model=None):
+    """Validate a measured profile of either schema (component calibration or engine-step telemetry)."""
+    schema = (data.get('metadata') or {}).get('schema') if isinstance(data, dict) else None
+    if schema == STEP_SCHEMA:
+        return validate_step_profile(data, hardware, target_model, draft_model)
+    if schema == COMPONENT_SCHEMA:
+        raise ValueError(COMPONENT_HINT)
+    raise ValueError('Profile lacks verified empirical evidence; recalibrate')
+
+
+def _is_component_file(path: Path) -> bool:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("metadata", {}).get("schema") == COMPONENT_SCHEMA
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def _measured_for_card(path: Path, hw_info: HardwareInfo) -> bool:
-    """False for a measured (flexsds-component-v2) profile recorded on a different GPU model."""
+    """False for a measured (component or step) profile recorded on a different GPU model."""
     try:
         meta = json.loads(path.read_text(encoding="utf-8")).get("metadata", {})
     except (OSError, ValueError):
         return False
-    if meta.get("schema") != "flexsds-component-v2" or not meta.get("device"):
+    if meta.get("schema") not in MEASURED_SCHEMAS or not meta.get("device"):
         return True
     from flexsds.core.hardware import matches_gpu_label
     label = getattr(hw_info, "gpu_match_label", None) or hw_info.device_name.removeprefix("Remote ")
@@ -486,11 +567,11 @@ def load_profile_for_hardware(
 
     def load_checked(path: Path) -> Tuple[FlexCostModel, str]:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if strict and data.get("metadata", {}).get("schema") == "flexsds-component-v2":
-            validate_measured_profile(data, hw_info, target_model, draft_model)
+        if strict and data.get("metadata", {}).get("schema") in MEASURED_SCHEMAS:
+            validate_profile(data, hw_info, target_model, draft_model)
         elif strict:
             raise ValueError("Profile has no verified worker measurements; recalibrate or use static mode")
-        if sm_arch == "sm_80" and data.get("metadata", {}).get("schema") != "flexsds-component-v2":
+        if sm_arch == "sm_80" and data.get("metadata", {}).get("schema") not in MEASURED_SCHEMAS:
             meta = data.get("metadata", {})
             matrix = data.get("cost_matrix_ms", {})
 
@@ -525,7 +606,9 @@ def load_profile_for_hardware(
     # Tier 2: user profile store.
     if USER_PROFILES_DIR.exists():
         user_direct = USER_PROFILES_DIR / f"profile_{sm_arch}.json"
-        if user_direct.exists():
+        if user_direct.exists() and _is_component_file(user_direct):
+            logger.warning("Skipping %s: %s", user_direct, COMPONENT_HINT)
+        elif user_direct.exists():
             try:
                 return load_checked(user_direct)
             except ValueError:
@@ -535,6 +618,11 @@ def load_profile_for_hardware(
         matches = sorted(USER_PROFILES_DIR.glob(f"profile_{sm_arch}*.json"),
                          key=lambda path: (path.stem.endswith("_fast"), path.name))
         for match in matches:
+            if match == user_direct:
+                continue
+            if _is_component_file(match):
+                logger.warning("Skipping %s: %s", match, COMPONENT_HINT)
+                continue
             try:
                 return load_checked(match)
             except ValueError:
@@ -680,7 +768,8 @@ def run_hardware_micro_benchmark(
         groups = [run_local_group(config, k, batches) for k in KS]
     else:
         raise ValueError("Calibration supports local CUDA or Modal, not Colab guidance")
-    data = build_profile(config, groups, batches)
+    from flexsds.core.step_profile import make_bootstrap_profile
+    data = make_bootstrap_profile(build_profile(config, groups, batches))  # component data -> bootstrap step profile
     import hashlib
     identity = hashlib.sha256(json.dumps(data['models'], sort_keys=True).encode()).hexdigest()[:12]
     saved_path = save_hardware_profile(data, hw_info.sm_architecture,

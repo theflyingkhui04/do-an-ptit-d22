@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from unittest.mock import Mock
 import pytest
+from tests._runtime_profiles import bootstrap
 from flexsds.server import readiness
 from flexsds.server.local_runner import finish_launch, LocalServingRunner
 from flexsds.server.modal_runner import ModalServingRunner
@@ -58,7 +59,7 @@ def test_readiness_failure_stops_process_and_returns_failure():
 
 def test_profile_reaches_environment_and_controller(measured_profile, tmp_path, monkeypatch):
     from src.server.budget_planner import AdaptiveBudgetPlanner
-    path = tmp_path / 'profile.json'; path.write_text(json.dumps(measured_profile))
+    path = tmp_path / 'profile.json'; path.write_text(json.dumps(bootstrap(measured_profile)))  # served format (design §15)
     config = dict(target_model='target', draft_model='draft', draft_method='draft_model',
                   enable_adaptive=True, target_gpu='A10', profile_path=str(path))
     forwarded = json.loads(ModalServingRunner().setup_environment(config)['FLEXSDS_SERVING_CONFIG'])
@@ -109,7 +110,7 @@ def test_cli_eagle_adaptive_with_measured_profile_reaches_modal_preview(measured
                   draft_model='duckhoi/qwen2.5-7b-eagle3.1-speculator', draft_method='eagle3')
     data = cal.build_profile(config, profile['evidence']['groups'], cal.BATCHES)
     monkeypatch.setattr(cm, 'USER_PROFILES_DIR', tmp_path)
-    path = cm.save_hardware_profile(data, 'sm_86', 'a10')
+    path = cm.save_hardware_profile(bootstrap(data), 'sm_86', 'a10')
     seen = []
     monkeypatch.setattr(ModalServingRunner, 'launch', lambda self, cfg, **kw: seen.append((cfg, kw)))
     assert main(['serve','--backend','modal','--gpu','A10','--target',config['target_model'],
@@ -129,7 +130,7 @@ def test_partial_profile_requires_matching_serving_capacity(measured_profile, tm
     groups = measured_profile['evidence']['groups']
     for group in groups: group['records'] = [r for r in group['records'] if r['batch'] == 1]
     data = cal.build_profile(config,groups,[1])
-    path = tmp_path/'batch1.json'; path.write_text(json.dumps(data))
+    path = tmp_path/'batch1.json'; path.write_text(json.dumps(bootstrap(data)))
     serving = dict(target_model='target',draft_model='draft',draft_method='draft_model',
                    enable_adaptive=True,profile_path=str(path),max_num_seqs=1,
                    telemetry_path=str(tmp_path/'trace.jsonl'))
@@ -145,7 +146,7 @@ def test_short_profile_grid_serves_larger_batches_with_a_warning(measured_profil
     groups = measured_profile['evidence']['groups']
     for group in groups: group['records'] = [r for r in group['records'] if r['batch'] <= 8]
     data = cal.build_profile(config, groups, [1, 2, 4, 8])
-    path = tmp_path/'t4.json'; path.write_text(json.dumps(data))
+    path = tmp_path/'t4.json'; path.write_text(json.dumps(bootstrap(data)))
     serving = dict(target_model='target',draft_model='draft',draft_method='draft_model',
                    enable_adaptive=True,profile_path=str(path),max_num_seqs=32,
                    telemetry_path=str(tmp_path/'trace.jsonl'))

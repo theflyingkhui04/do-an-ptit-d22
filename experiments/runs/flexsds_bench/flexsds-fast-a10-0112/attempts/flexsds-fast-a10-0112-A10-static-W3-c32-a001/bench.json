@@ -1,0 +1,47 @@
+{
+  "gpu": "A10",
+  "lane": "static",
+  "server_run_id": "flexsds-fast-a10-0112-A10-W3-static-1e3d9e0f",
+  "bench_run_id": "flexsds-fast-a10-0112-A10-static-W3-c32-a001",
+  "cell": {
+    "workload": "W3",
+    "concurrency": 32,
+    "repeats": 5,
+    "num_requests": 32
+  },
+  "commit": "05d35025467b826897784160c9cb1c812bdff5f1",
+  "call_id": "fc-01M8QQAR1AA6QBB83KYZP1HZTJ",
+  "submitted_at_utc": "2026-12-01T06:58:39.910786+00:00",
+  "source_digest": null,
+  "returncode": 0,
+  "join_error": null,
+  "timestamp_utc": "2026-12-01T07:00:18.798487+00:00",
+  "server_instance_unchanged": true,
+  "endpoint_model_ids": [
+    "flexsds-bench-static"
+  ],
+  "measured_wall_s": 98.89,
+  "concurrency_ok": true,
+  "concurrency_per_repeat": {
+    "r001": {
+      "peak_inflight": 32.0,
+      "peak_running": 32.0
+    },
+    "r002": {
+      "peak_inflight": 32.0,
+      "peak_running": 32.0
+    },
+    "r003": {
+      "peak_inflight": 32.0,
+      "peak_running": 32.0
+    },
+    "r004": {
+      "peak_inflight": 32.0,
+      "peak_running": 32.0
+    },
+    "r005": {
+      "peak_inflight": 32.0,
+      "peak_running": 32.0
+    }
+  }
+}

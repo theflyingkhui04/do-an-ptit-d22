@@ -377,6 +377,13 @@ def prompt_measurement_mode():
     return "fast" if choice == "Fast measure" else "full"
 
 
+def _profile_mode(meta):
+    """Where a profile's costs come from: serving telemetry, or the calibration mode (fast/full) of component data."""
+    if meta.get("schema") == "flexsds-step-v1" and meta.get("measurement_status") == "measured":
+        return "telemetry"
+    return str(meta.get("measurement_mode") or "unknown")
+
+
 def run_profile_wizard(hw_info):
     from flexsds.core.cost_model import PROFILES_DIR, USER_PROFILES_DIR
     import textwrap
@@ -389,11 +396,14 @@ def run_profile_wizard(hw_info):
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 meta, models = data.get("metadata", {}), data.get("models", {})
-                measured = meta.get("schema") == "flexsds-component-v2"
+                measured = meta.get("schema") == "flexsds-step-v1"
                 has_legacy |= not measured
+                status = (meta.get("measurement_status", "measured") if measured
+                          else "component (run profile import)" if meta.get("schema") == "flexsds-component-v2"
+                          else "legacy")
                 rows.append([origin, str(meta.get("device", "unknown")),
-                             "measured" if measured else "legacy",
-                             str(meta.get("measurement_mode", "full" if measured else "unknown")),
+                             status,
+                             _profile_mode(meta),
                              path.name, str(models.get("target", "?")), str(models.get("draft", "?"))])
             except (OSError, ValueError):
                 rows.append([origin, "?", "unreadable", "?", path.name, "?", "?"])

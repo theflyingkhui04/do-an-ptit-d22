@@ -59,7 +59,7 @@ def test_wizard_remote_serving_hardware_resolution(tmp_path, monkeypatch):
     assert modal_a10_hw.sm_architecture == "sm_86"
     assert "A10" in modal_a10_hw.device_name
     _, a10_prof = load_profile_for_hardware(modal_a10_hw, strict=False)
-    assert a10_prof == "profile_sm_86_remote_a10g_fcda5486b12d.json"
+    assert a10_prof.startswith("profile_sm_86_remote_a10_step_")
 
     # Test Modal L40S
     modal_l40s_hw = build_remote_hardware_info("modal", "L40S")
@@ -76,7 +76,7 @@ def test_wizard_remote_serving_hardware_resolution(tmp_path, monkeypatch):
     modal_t4_hw = build_remote_hardware_info("modal", "T4")
     assert modal_t4_hw.sm_architecture == "sm_75"
     _, t4_prof = load_profile_for_hardware(modal_t4_hw, strict=False)
-    assert t4_prof == "profile_sm_75_remote_t4_fcda5486b12d_full.json"  # measured T4 profile ships since 27/11
+    assert t4_prof.startswith("profile_sm_75_remote_t4_step_")  # engine-step profile preferred over the component one
 
     # Test Colab L4
     colab_l4_hw = build_remote_hardware_info("colab", "L4")
@@ -321,3 +321,52 @@ def test_profile_menu_reuses_existing_without_measurement(monkeypatch, capsys):
     monkeypatch.setattr(wizard, 'run_hardware_micro_benchmark', lambda *a, **kw: pytest.fail('unexpected measurement'))
     assert wizard.run_profile_wizard(HardwareInfo('CPU', 'cpu', 0, 0, '', False))['profile_applied'] == 'existing.json'
     assert 'already exists' in capsys.readouterr().out
+
+
+def test_profile_table_mode_names_where_the_costs_come_from(monkeypatch, capsys, tmp_path):
+    # Mode is the calibration mode (fast/full) only for component data; engine-step profiles measured from
+    # serving telemetry say "telemetry", and a missing mode is "unknown", never a guessed "full".
+    import json
+    import shutil
+    from pathlib import Path
+    from flexsds.cli import wizard
+    from flexsds.core import cost_model as cm
+    from flexsds.core.hardware import HardwareInfo
+    from flexsds.core.step_profile import make_bootstrap_profile
+
+    root = Path(__file__).resolve().parents[1]
+    packaged = root / 'src' / 'flexsds' / 'profiles'
+    runs = root / 'experiments' / 'runs' / 'flexsds_bench'
+    a10_component = runs / 'flexsds-fast-a10-2611b' / 'servers' / 'A10' / 'hardware_profile.json'  # no mode field
+    t4_component = runs / 'flexsds-fast-t4-2711c' / 'servers' / 'T4' / 'hardware_profile.json'  # mode full
+    bundled, user = tmp_path / 'bundled', tmp_path / 'user'
+    bundled.mkdir()
+    user.mkdir()
+    shutil.copy(sorted(packaged.glob('profile_sm_86_remote_a10_step_*.json'))[0], bundled / 'profile_step_measured.json')
+    shutil.copy(sorted(packaged.glob('profile_sm_89_remote_l40s_step_*.json'))[0], bundled / 'profile_step_boot_full.json')
+    shutil.copy(packaged / 'profile_sm75_t4.json', bundled / 'profile_legacy.json')
+    bootstrap = make_bootstrap_profile(json.loads(a10_component.read_text(encoding='utf-8')))
+    (user / 'profile_step_boot_nomode.json').write_text(json.dumps(bootstrap), encoding='utf-8')
+    shutil.copy(a10_component, user / 'profile_comp_nomode.json')
+    shutil.copy(t4_component, user / 'profile_comp_full.json')
+    monkeypatch.setattr(cm, 'PROFILES_DIR', bundled)
+    monkeypatch.setattr(cm, 'USER_PROFILES_DIR', user)
+    monkeypatch.setenv('COLUMNS', '400')
+    monkeypatch.setattr(wizard, 'prompt_choice', lambda question, choices, default_idx=0:
+                        'Back to main menu' if 'Back to main menu' in choices else choices[default_idx])
+
+    wizard.run_profile_wizard(HardwareInfo('CPU', 'cpu', 0, 0, '', False))
+
+    modes = {}
+    for line in capsys.readouterr().out.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
+        if line.startswith('| ') and len(cells) == 7 and cells[4].startswith('profile_'):
+            modes[cells[4]] = cells[3]
+    assert modes == {
+        'profile_step_measured.json': 'telemetry',
+        'profile_step_boot_full.json': 'full',
+        'profile_legacy.json': 'unknown',
+        'profile_step_boot_nomode.json': 'unknown',
+        'profile_comp_nomode.json': 'unknown',
+        'profile_comp_full.json': 'full',
+    }

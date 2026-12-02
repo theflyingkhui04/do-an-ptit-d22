@@ -28,6 +28,7 @@ from experiments.workload_adapter import load_workload_rows, verify_workload_int
 
 try:
     from flexsds.core import cost_model as cm
+    from flexsds.core.step_profile import calibrated_batches
     from flexsds.core.hardware import (
         MODAL_GPU_NAMES,
         build_remote_hardware_info,
@@ -36,6 +37,7 @@ try:
     )
 except ModuleNotFoundError:
     from src.flexsds.core import cost_model as cm
+    from src.flexsds.core.step_profile import calibrated_batches
     from src.flexsds.core.hardware import (
         MODAL_GPU_NAMES,
         build_remote_hardware_info,
@@ -113,19 +115,20 @@ def _find_profile_in_dir(
     hw_info: Any,
     target_model: str,
     draft_model: str,
+    schemas: Sequence[str] | None = None,
 ) -> tuple[Path, dict[str, Any]] | None:
     if not profile_dir.is_dir():
         return None
     candidates = sorted(
         profile_dir.glob("profile_*.json"),
-        key=lambda p: (p.stem.endswith("_fast"), p.name),
+        key=lambda p: ("_step_" not in p.name, p.stem.endswith("_fast"), p.name),
     )
     for path in candidates:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if data.get("metadata", {}).get("schema") != "flexsds-component-v2":
+            if data.get("metadata", {}).get("schema") not in (schemas or cm.MEASURED_SCHEMAS):
                 continue
-            cm.validate_measured_profile(data, hw_info, target_model, draft_model)
+            cm.validate_profile(data, hw_info, target_model, draft_model)
             return path.resolve(), data
         except (OSError, ValueError, KeyError, TypeError):
             continue
@@ -156,6 +159,13 @@ def resolve_adaptive_profiles(
             if match is not None:
                 found_path, found_data = match
 
+        # Campaigns benchmark with the packaged engine-step profile of the card when one exists, so the
+        # evidence does not depend on what an operator keeps in ~/.flexsds/profiles.
+        if found_path is None:
+            match = _find_profile_in_dir(cm.PROFILES_DIR, hw_info, target_model, draft_model, (cm.STEP_SCHEMA,))
+            if match is not None:
+                found_path, found_data = match
+
         if found_path is None:
             model, name = cm.load_profile_for_hardware(
                 hw_info,
@@ -175,7 +185,7 @@ def resolve_adaptive_profiles(
                 "profile_path": str(found_path),
                 "profile_name": found_path.name,
                 "profile_sha256": found_data.get("metadata", {}).get("raw_sha256"),
-                "max_batch": max(found_data.get("grid", {}).get("batches") or [0]),
+                "max_batch": max(calibrated_batches(found_data) or [0]),
                 "calibrate_command": cal_cmd,
             }
         else:
@@ -215,7 +225,7 @@ def ensure_adaptive_profiles(
     if not auto_calibrate:
         commands = "\n".join(f"  - {gpu}: {readiness[gpu]['calibrate_command']}" for gpu in missing)
         raise RuntimeError(
-            "Missing verified flexsds-component-v2 adaptive hardware profiles for GPU(s): "
+            "Missing verified (measured) adaptive hardware profiles for GPU(s): "
             f"{', '.join(missing)}.\n"
             "Calibrate each missing GPU first (or pass --auto-calibrate):\n"
             f"{commands}"
@@ -1264,7 +1274,7 @@ def format_plan_overview(record: dict[str, Any]) -> str:
             detail = info.get("profile_name") if status == "ready" else info.get("calibrate_command", "calibration required")
             top = info.get("max_batch")
             if status == "ready" and isinstance(top, int) and 0 < top < max(record["concurrencies"]):
-                detail += f" (measured B<={top}; larger batches use B={top} costs)"
+                detail += f" (measured B<={top}; larger batches use extrapolated costs)"
             lines.append(f"  - {gpu:<4} [{status}] {detail}")
     return "\n".join(lines)
 

@@ -7,6 +7,13 @@ from src.proposer.adapter import AdaptiveProposerAdapter
 from src.server.budget_planner import AdaptiveBudgetPlanner, StepPlan
 
 
+@pytest.fixture(autouse=True)
+def _full_step_telemetry(monkeypatch):
+    """These tests read the per-request step records, i.e. ADAPTIVE_STEP_TELEMETRY_MODE=full."""
+    monkeypatch.setattr("src.server.budget_planner.DEFAULT_STEP_TELEMETRY_MODE", "full")
+
+
+
 def make_planner(initial_alpha=0.85, **kwargs) -> AdaptiveBudgetPlanner:
     adapter = AdaptiveProposerAdapter(controller_kwargs={"initial_alpha": initial_alpha})
     return AdaptiveBudgetPlanner(adapter=adapter, **kwargs)

@@ -19,6 +19,13 @@ import pytest
 from src.server.lineage import _engine_startup
 
 
+@pytest.fixture(autouse=True)
+def _full_step_telemetry(monkeypatch):
+    """These tests read the per-request step records, i.e. ADAPTIVE_STEP_TELEMETRY_MODE=full."""
+    monkeypatch.setattr("src.server.budget_planner.DEFAULT_STEP_TELEMETRY_MODE", "full")
+
+
+
 PINNED_SCHEDULER = (Path(__file__).resolve().parents[1] / "experiments/runs/m2_03"
     / "boundary279_20261018T132244Z_15f4dae9/vllm-originals/v1/core/sched/scheduler.py")
 

@@ -123,7 +123,7 @@ if modal is not None:
         if runtime_config.get("enable_adaptive", True):
             import torch
             from flexsds.core.hardware import HardwareInfo, matches_gpu_label
-            from flexsds.core.cost_model import validate_measured_profile
+            from flexsds.core.cost_model import validate_profile
             sm = 'sm_%d%d' % torch.cuda.get_device_capability(0)
             actual_device = torch.cuda.get_device_name(0)
             data = json.loads(Path(runtime_config['profile_path']).read_text())
@@ -133,7 +133,7 @@ if modal is not None:
             hardware = HardwareInfo(device_name=f"Remote {GPU}", sm_architecture=sm,
                                     total_vram_mb=0, free_vram_mb=0, cuda_version=torch.version.cuda,
                                     is_cuda_available=True, gpu_match_label=MODAL_GPU)
-            validate_measured_profile(data, hardware, runtime_config.get('target_model'), runtime_config.get('draft_model'))
+            validate_profile(data, hardware, runtime_config.get('target_model'), runtime_config.get('draft_model'))
         runner = LocalServingRunner()
         # Do not use the laptop's preflight here: the CLI evaluated the remote budget.
         # vLLM and Modal's web-server startup check remain the runtime authorities.

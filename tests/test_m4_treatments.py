@@ -39,6 +39,11 @@ def test_no_historical_aliases(name):
         m4.definition(name)
 
 
+def test_adaptive_runtime_env_enables_lineage_step_events(tmp_path):
+    """M4 readiness reads draft_produced/request_cleanup, which are opt-in since r6-online-cost-correction."""
+    assert m4.runtime_env("eagle_adaptive", tmp_path)["ADAPTIVE_LINEAGE_STEP_EVENTS"] == "1"
+
+
 def test_historical_lane_meanings_unchanged():
     from experiments.modal_lanes import LANES
     assert LANES["adaptive"].speculative_config["method"] == "draft_model"

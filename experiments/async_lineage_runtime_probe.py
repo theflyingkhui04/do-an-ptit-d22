@@ -57,7 +57,8 @@ def integration():
         if sources["source_gate"] != "PASS":
             raise RuntimeError("BLOCKED — PINNED SOURCE MISMATCH")
         os.environ.update(ADAPTIVE_STARTUP_TELEMETRY_PATH=str(root / "startup.jsonl"),
-                          ADAPTIVE_STEP_TELEMETRY_PATH=str(root / "steps.jsonl"))
+                          ADAPTIVE_STEP_TELEMETRY_PATH=str(root / "steps.jsonl"),
+                          ADAPTIVE_LINEAGE_STEP_EVENTS="1")
         save("launch.json", dict(git_sha=SOURCE_COMMIT, run_id=RUN_ID,
              command=["vllm", "serve", *lanes.build_vllm_args("adaptive", profile=PROFILE)],
              env={k: v for k, v in os.environ.items() if k.startswith("ADAPTIVE_")
