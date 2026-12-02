@@ -134,16 +134,17 @@ def main(argv=None, base: Path = ROOT) -> int:
     args = parser.parse_args(argv)
     if not CAMPAIGN_RE.fullmatch(args.campaign) or ".." in args.campaign:
         parser.error("--campaign must be a folder name of letters, digits, '.', '_' or '-' (no '..')")
-    args.runs_root = _inside(parser, "--runs-root", args.runs_root, base)
-    if args.component_profile is not None:
-        args.component_profile = _inside(parser, "--component-profile", args.component_profile, base)
-    if args.summary is not None:
-        args.summary = _inside(parser, "--summary", args.summary, base)
-    args.out_dir = _inside(parser, "--out-dir", args.out_dir, base)
-    component = args.component_profile or args.runs_root / args.campaign / "servers" / args.gpu / "hardware_profile.json"
-    profile = build(args.gpu, args.campaign, args.runs_root, component, args.summary)
+    # Only paths checked by _inside reach the file reads and writes below.
+    runs_root = _inside(parser, "--runs-root", args.runs_root, base)
+    if args.component_profile is None:
+        component = runs_root / args.campaign / "servers" / args.gpu / "hardware_profile.json"
+    else:
+        component = _inside(parser, "--component-profile", args.component_profile, base)
+    summary = None if args.summary is None else _inside(parser, "--summary", args.summary, base)
+    out_dir = _inside(parser, "--out-dir", args.out_dir, base)
+    profile = build(args.gpu, args.campaign, runs_root, component, summary)
     sm = profile["metadata"]["sm_architecture"].replace("sm_", "")
-    out = args.out_dir / f"profile_sm_{sm}_remote_{args.gpu.lower()}_step_{profile['metadata']['raw_sha256'][:12]}.json"
+    out = out_dir / f"profile_sm_{sm}_remote_{args.gpu.lower()}_step_{profile['metadata']['raw_sha256'][:12]}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(profile, indent=1, allow_nan=False) + "\n", encoding="utf-8")
     cells = profile["evidence"]["cells"]
