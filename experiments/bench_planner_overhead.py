@@ -58,12 +58,24 @@ def run(batch: int, steps: int, mode: str, telemetry: bool, seed: int = 1) -> fl
     return elapsed / steps * 1e6
 
 
-def main(argv=None) -> int:
+def _inside(parser: argparse.ArgumentParser, flag: str, path: Path, base: Path) -> Path:
+    """Resolve a path given on the command line and refuse anything outside ``base``."""
+    root = Path(base).resolve()
+    resolved = Path(path).resolve()
+    if not resolved.is_relative_to(root):
+        parser.error(f"{flag} must stay inside {root}: {resolved}")
+    return resolved
+
+
+def main(argv=None, base: Path = ROOT) -> int:
+    """``base`` is the folder the --out file must stay in: the repository (tests pass a temporary folder)."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--steps", type=int, default=2000)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args(argv)
+    if args.out is not None:
+        args.out = _inside(parser, "--out", args.out, base)
     rows = []
     for batch in (1, 8, 32):
         for mode, label in (("full", "old"), ("compact", "new")):

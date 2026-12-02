@@ -17,6 +17,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -36,6 +37,8 @@ sys.path.insert(0, str(ROOT / "experiments"))
 from replay_r6_batch_k import expected_tokens, load_plans  # noqa: E402
 
 WORKLOADS = ("W1_V3", "W2", "W3")
+# A campaign id becomes a folder name under --runs-root, so it must not contain path separators or "..".
+CAMPAIGN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
 
 def _read(path: Path) -> list:
@@ -108,7 +111,17 @@ def build(gpu: str, campaign: str, runs_root: Path, component_path: Path, summar
                              vllm_version=meta.get("vllm_version", "0.30.0"))
 
 
-def main(argv=None) -> int:
+def _inside(parser: argparse.ArgumentParser, flag: str, path: Path, base: Path) -> Path:
+    """Resolve a path given on the command line and refuse anything outside ``base``."""
+    root = Path(base).resolve()
+    resolved = Path(path).resolve()
+    if not resolved.is_relative_to(root):
+        parser.error(f"{flag} must stay inside {root}: {resolved}")
+    return resolved
+
+
+def main(argv=None, base: Path = ROOT) -> int:
+    """``base`` is the folder every path argument must stay in: the repository (tests pass a temporary folder)."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--gpu", required=True, choices=["T4", "A10", "L40S", "A100"])
     parser.add_argument("--campaign", required=True)
@@ -119,6 +132,14 @@ def main(argv=None) -> int:
                         help="Campaign summary.json: anchors K3 cells with the static lane (design ruling 28/11)")
     parser.add_argument("--out-dir", type=Path, required=True)
     args = parser.parse_args(argv)
+    if not CAMPAIGN_RE.fullmatch(args.campaign) or ".." in args.campaign:
+        parser.error("--campaign must be a folder name of letters, digits, '.', '_' or '-' (no '..')")
+    args.runs_root = _inside(parser, "--runs-root", args.runs_root, base)
+    if args.component_profile is not None:
+        args.component_profile = _inside(parser, "--component-profile", args.component_profile, base)
+    if args.summary is not None:
+        args.summary = _inside(parser, "--summary", args.summary, base)
+    args.out_dir = _inside(parser, "--out-dir", args.out_dir, base)
     component = args.component_profile or args.runs_root / args.campaign / "servers" / args.gpu / "hardware_profile.json"
     profile = build(args.gpu, args.campaign, args.runs_root, component, args.summary)
     sm = profile["metadata"]["sm_architecture"].replace("sm_", "")

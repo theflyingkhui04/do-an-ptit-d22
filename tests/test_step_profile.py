@@ -157,8 +157,10 @@ def test_merge_drops_k_values_not_linked_by_a_shared_workload():
 def test_build_is_deterministic():
     component = _component({b: [17.43, 15.20, 17.69, 18.47, 19.5] for b in (1, 2, 4, 8, 16, 32)})
     cells = _cells({"k1_b1": 18.43, "k3_b1": 20.58, "k0_b32": 23.2, "k1_b32": 26.9})
-    assert build_step_matrix(cells, component) == build_step_matrix(cells, component)
-    matrix, _ = build_step_matrix(cells, component)
+    first = build_step_matrix(cells, component)
+    second = build_step_matrix(cells, component)
+    assert first == second
+    matrix, _ = first
     assert set(matrix) == {f"k{k}_b{b}" for k in range(5) for b in (1, 2, 4, 8, 16, 32)}
 
 
