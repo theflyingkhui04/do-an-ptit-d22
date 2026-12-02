@@ -41,6 +41,7 @@ VIETOCR_VERSION = "0.3.13"
 DET_MODEL = "PP-OCRv5_server_det"
 VIETOCR_WEIGHTS_URL = "https://vocr.vn/data/vietocr/vgg_transformer.pth"
 DEFAULT_SAMPLES = Path("data/processed/m0_04_mcocr_devset/samples.jsonl")
+# Qwen OCR baseline of M5-01, kept on the develop branch; only the engine-choice entrypoint main() reads it.
 QWEN_BASELINE = Path("experiments/runs/m5_01/20261108-m501-ocr-a10g/ocr_texts.jsonl")
 CHOICE_REPORT = Path("experiments/results/m5_01_ocr_lib_choice.json")
 

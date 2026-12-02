@@ -138,7 +138,7 @@ def test_provenance_row_and_summary():
     assert summary["errors"] == 1
 
 
-# [M5-01 web demo] long-running OCR endpoint (experiments/modal_ocr_serve.py)
+# [M5-01 web demo] long-running OCR endpoint (experiments/modal_ocr_serve.py, kept on the develop branch)
 def test_ocr_endpoint_url_default_workspace_override_and_url_override():
     assert ocr.ocr_endpoint_url({}) == "https://nguyenduonghb940--ptit-ocr-serve-ocr.us-east.modal.direct/v1"
     assert ocr.ocr_endpoint_url({"PTIT_MODAL_WORKSPACE": "otherws"}).startswith("https://otherws--ptit-ocr-serve-ocr.")

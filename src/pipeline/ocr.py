@@ -37,7 +37,7 @@ OCR_TEMPERATURE = 0.0
 OCR_SEED = 42
 OCR_MAX_MODEL_LEN = 8192
 
-# [M5-01 web demo] Long-running endpoint (experiments/modal_ocr_serve.py).
+# [M5-01 web demo] Long-running endpoint (experiments/modal_ocr_serve.py, kept on the develop branch).
 OCR_SERVE_APP = "ptit-ocr-serve"
 OCR_SERVE_NAME = "ocr"
 DEFAULT_MODAL_WORKSPACE = "nguyenduonghb940"

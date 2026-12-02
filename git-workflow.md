@@ -62,6 +62,8 @@ Task: #<id-trello> [<mã-task>] | Tests: <trạng thái kiểm thử>
 
 ### Ví dụ mẫu commit chuẩn mực:
 
+*(Ví dụ lấy từ commit M3-02; các file nêu trong ví dụ nay chỉ còn trên nhánh `develop`.)*
+
 ```text
 feat(m3-02): add L4 hardware cost model and profile matrix
 

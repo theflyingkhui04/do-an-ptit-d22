@@ -272,7 +272,7 @@ def test_postgres_store_endpoint_can_be_starting(pg, made_before_starting):
     if made_before_starting:  # the Supabase table created on 2026-11-12 only allowed ok/down
         pg.execute("ALTER TABLE endpoints DROP CONSTRAINT endpoints_status_check")
         pg.execute("ALTER TABLE endpoints ADD CONSTRAINT endpoints_status_check CHECK (status IN ('ok', 'down'))")
-        writer.apply_schema(pg)  # what scripts/seed_demo_db.py --apply-schema runs on an existing database
+        writer.apply_schema(pg)  # what scripts/seed_demo_db.py --apply-schema (on the develop branch) runs on an existing database
     store = PostgresStore(DB_URL)
     store.insert_endpoint({"endpoint_id": "ep_00000001", "name": "vanilla",
                            "base_url": "https://u--ptit-vllm-demo-vanilla.us-east.modal.direct/v1", "platform": "modal",

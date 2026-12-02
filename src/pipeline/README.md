@@ -135,7 +135,7 @@ Code:
 - `src/pipeline/report_writer.py` — `Node3Writer`: one request that receives
   each question, its SQL, its status and at most 20 rows, and must use only
   those numbers.
-- `scripts/run_pipeline_e2e.py` — Node 1 (existing CLI, subprocess) → SQLite of
+- `scripts/run_pipeline_e2e.py` (on the `develop` branch) — Node 1 (existing CLI, subprocess) → SQLite of
   this run → Node 2 → Node 3.
 
 Prompts and sampling: Node 2 uses the frozen W2 v2 system prompt
@@ -178,7 +178,7 @@ Re-run Node 2/3 on an existing database without calling Node 1 again:
 Record the serving GPU in the summary with `--hardware <label>` (e.g.
 `modal-A10`; Modal GPU is chosen at deploy time with `PTIT_GPU`).
 
-Outputs in `experiments/runs/m3_06/<run_id>-<lane>/`: `node1/`,
+Outputs (runs kept on the `develop` branch) in `experiments/runs/m3_06/<run_id>-<lane>/`: `node1/`,
 `node1_summary.json`, `invoices.sqlite` (not committed), `node2_results.jsonl`,
 `node3_result.json`, `report.md`, `e2e_summary.json`. Exit code 0 requires
 ≥ 1 invoice, ≥ 1 Node 2 question `ok|empty` and Node 3 `ok`; otherwise 2.
@@ -225,7 +225,7 @@ or ports 8001–8004 with `--backend local`. `--base-url` and `--model` (then
 `PIPELINE_LLM_BASE_URL`, `PIPELINE_LLM_MODEL`) take precedence. The API key comes
 from `--api-key`, `PIPELINE_LLM_API_KEY`, or the Modal proxy token.
 
-Defaults: `run_id = m4_03_<lane>`, output in `experiments/runs/m4_03/<run_id>/`
+Defaults: `run_id = m4_03_<lane>`, output in `experiments/runs/m4_03/<run_id>/` (the M4-03 runs are kept on the `develop` branch)
 (summary in `run_summary.json`), database `data/processed/invoices.db` (not
 committed). Rerunning an existing `run_id` needs `--replace-run`. A wrong
 database or an existing run stops before any server call.
