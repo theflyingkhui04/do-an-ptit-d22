@@ -1,64 +1,40 @@
-"""Hardware cost model loader and dynamic break-even solver for FlexSDS."""
+"""Measured step-cost profiles for FlexSDS: loading, validation and calibration."""
 from __future__ import annotations
 
 import json
 import logging
 import math
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 try:
     from flexsds.core.hardware import HardwareInfo
-    from flexsds.core.tree_topology import (
-        TreeTopology,
-        CANONICAL_TOPOLOGIES,
-        get_tree_topology,
-    )
 except ModuleNotFoundError:
     from src.flexsds.core.hardware import HardwareInfo
-    from src.flexsds.core.tree_topology import (
-        TreeTopology,
-        CANONICAL_TOPOLOGIES,
-        get_tree_topology,
-    )
 
 logger = logging.getLogger(__name__)
 PROFILES_DIR = Path(__file__).resolve().parent.parent / "profiles"
 USER_PROFILES_DIR = Path.home() / ".flexsds" / "profiles"
 
 
-@dataclass(frozen=True)
-class SolverResult:
-    """Represents the outcome of a break-even acceptance rate solver."""
-    alpha_star: Optional[float]
-    is_feasible: bool
-    status: str  # "converged" | "always_profitable" | "infeasible"
-    cost_ratio: float
-    residual: float
-    iterations: int
-    topology_name: str
-    batch_size: int
-
-
 class FlexCostModel:
-    """Hardware cost model evaluating forward latencies and dynamic break-even alpha*(T, B)."""
+    """A measured step-cost profile: the matrix C(k, B) in ms and the forward-pass tables stored with it.
+
+    It only holds measured numbers; nothing here estimates a cost. A GPU without a measured profile is
+    refused and pointed at `flexsds profile --benchmark`.
+    """
 
     def __init__(
         self,
-        cost_matrix: Optional[Dict[Tuple[Union[str, int], int], float]] = None,
+        cost_matrix: Optional[Dict[Tuple[int, int], float]] = None,
         forward_target: Optional[Dict[int, float]] = None,
         forward_draft: Optional[Dict[int, float]] = None,
         metadata: Optional[dict] = None,
-        provenance: str = "analytical",
     ):
-        self.matrix: Dict[Tuple[Union[str, int], int], float] = dict(cost_matrix) if cost_matrix else {}
+        self.matrix: Dict[Tuple[int, int], float] = dict(cost_matrix) if cost_matrix else {}
         self.forward_target: Dict[int, float] = forward_target or {}
         self.forward_draft: Dict[int, float] = forward_draft or {}
         self.metadata: Dict[str, Any] = metadata or {}
-        self.provenance: str = provenance
-        self._cache_alpha_star: Dict[Tuple[str, int], SolverResult] = {}
 
     @classmethod
     def from_json(cls, path_or_dict: Union[str, Path, dict]) -> FlexCostModel:
@@ -69,24 +45,12 @@ class FlexCostModel:
         else:
             data = path_or_dict
 
-        matrix: Dict[Tuple[Union[str, int], int], float] = {}
+        matrix: Dict[Tuple[int, int], float] = {}
         for key_str, val in data.get("cost_matrix_ms", {}).items():
             parts = key_str.split("_")
-            # Parse topo_{name}_b{b}
-            if len(parts) == 3 and parts[0] == "topo" and parts[2].startswith("b"):
-                topo_name = parts[1].upper()
-                b_val = int(parts[2][1:])
-                matrix[(topo_name, b_val)] = float(val)
-            # Parse k{k}_b{b}
-            elif len(parts) == 2 and parts[0].startswith("k") and parts[1].startswith("b"):
-                k_val = int(parts[0][1:])
-                b_val = int(parts[1][1:])
-                matrix[(k_val, b_val)] = float(val)
-                # Alias canonical linear chains or base T0
-                if k_val == 0:
-                    matrix[("T0", b_val)] = float(val)
-                elif f"T{k_val}" in CANONICAL_TOPOLOGIES:
-                    matrix[(f"T{k_val}", b_val)] = float(val)
+            # k{k}_b{b}: one engine step with K draft tokens at batch size B
+            if len(parts) == 2 and parts[0].startswith("k") and parts[1].startswith("b"):
+                matrix[(int(parts[0][1:]), int(parts[1][1:]))] = float(val)
 
         c_target: Dict[int, float] = {}
         f_costs = data.get("forward_costs_median_ms", {})
@@ -108,236 +72,7 @@ class FlexCostModel:
             forward_target=c_target,
             forward_draft=c_draft,
             metadata=data.get("metadata", {}),
-            provenance="measured",
         )
-
-    def _resolve_topology(self, topo: Union[str, TreeTopology, int]) -> TreeTopology:
-        """Normalizes string name, TreeTopology instance, or integer budget k into a TreeTopology."""
-        if isinstance(topo, TreeTopology):
-            return topo
-
-        if isinstance(topo, int):
-            if topo <= 0:
-                return get_tree_topology("T0")
-            canonical_name = f"T{topo}"
-            if canonical_name in CANONICAL_TOPOLOGIES:
-                return get_tree_topology(canonical_name)
-            # Ephemeral linear chain for non-canonical integer k (e.g. k=2, 3)
-            return TreeTopology(
-                name=canonical_name,
-                num_tokens=topo,
-                depth=topo,
-                layer_distribution=[1] * (topo + 1),
-                parent_indices=[-1] + list(range(topo)),
-            )
-
-        if isinstance(topo, str):
-            clean_name = topo.strip().upper()
-            return get_tree_topology(clean_name)
-
-        raise TypeError(f"Invalid topology specification: {topo} (expected str, TreeTopology, or int)")
-
-    def get_forward_costs(self, batch_size: int = 1) -> Tuple[float, float]:
-        """Returns (C_T, C_D) in ms for the closest matching batch size."""
-        if not self.forward_target:
-            return 20.0, 5.0
-        closest_b = min(self.forward_target.keys(), key=lambda b: abs(b - batch_size))
-        c_t = self.forward_target[closest_b]
-        c_d = self.forward_draft.get(closest_b, c_t * 0.25)
-        return c_t, c_d
-
-    def get_step_cost(self, topo: Union[str, TreeTopology, int] = "T0", batch_size: int = 1) -> float:
-        """Gets step execution latency C(T, B) in milliseconds."""
-        resolved = self._resolve_topology(topo)
-
-        # 1. Exact lookup in matrix
-        if (resolved.name, batch_size) in self.matrix:
-            return self.matrix[(resolved.name, batch_size)]
-        if isinstance(topo, int) and (topo, batch_size) in self.matrix:
-            return self.matrix[(topo, batch_size)]
-        if resolved.name == "T0" and (0, batch_size) in self.matrix:
-            return self.matrix[(0, batch_size)]
-
-        if self.metadata.get("scalar_only"):
-            raise ValueError("Measured scalar profile has no exact cost for this topology/batch")
-
-        # 2. Analytical Fallback calculation
-        c_t, c_d = self.get_forward_costs(batch_size=batch_size)
-        if resolved.num_tokens == 0:
-            return c_t
-
-        n_tokens = resolved.num_tokens
-        attn_verify_factor = float(self.metadata.get("attn_verify_factor", 0.008))
-        c_v = c_t * (1.0 + attn_verify_factor * max(0, n_tokens - 1))
-        t_draft = n_tokens * c_d
-        return t_draft + c_v
-
-    def evaluate_speedup(
-        self,
-        topo: Union[str, TreeTopology, int],
-        batch_size: int = 1,
-        alpha: float = 0.0,
-    ) -> float:
-        """Calculates theoretical predicted speedup S(T, B, alpha)."""
-        resolved = self._resolve_topology(topo)
-        c_vanilla = self.get_step_cost("T0", batch_size=batch_size)
-        c_spec = self.get_step_cost(resolved, batch_size=batch_size)
-        e_tau = resolved.expected_acceptance(alpha)
-        return (e_tau * c_vanilla) / max(c_spec, 1e-4)
-
-    def solve_alpha_star(
-        self,
-        topo: Union[str, TreeTopology, int],
-        batch_size: int = 1,
-        max_iter: int = 50,
-    ) -> SolverResult:
-        """Solves break-even acceptance rate alpha*(T, B) where Speedup == 1.0."""
-        resolved = self._resolve_topology(topo)
-        cache_key = (resolved.name, batch_size)
-
-        if cache_key in self._cache_alpha_star:
-            return self._cache_alpha_star[cache_key]
-
-        c_vanilla = self.get_step_cost("T0", batch_size=batch_size)
-        c_spec = self.get_step_cost(resolved, batch_size=batch_size)
-        cost_ratio = c_spec / max(c_vanilla, 1e-4)
-        depth = resolved.depth
-
-        # Boundary condition 1: R <= 1.0 (always profitable, even at alpha=0)
-        if cost_ratio <= 1.0:
-            result = SolverResult(
-                alpha_star=0.0,
-                is_feasible=True,
-                status="always_profitable",
-                cost_ratio=round(cost_ratio, 4),
-                residual=abs(1.0 - cost_ratio),
-                iterations=0,
-                topology_name=resolved.name,
-                batch_size=batch_size,
-            )
-            self._cache_alpha_star[cache_key] = result
-            return result
-
-        # Boundary condition 2 (Review R2 S08): R > 1 + d (infeasible across all alpha in [0, 1])
-        if cost_ratio > 1.0 + float(depth):
-            result = SolverResult(
-                alpha_star=None,
-                is_feasible=False,
-                status="infeasible",
-                cost_ratio=round(cost_ratio, 4),
-                residual=float("inf"),
-                iterations=0,
-                topology_name=resolved.name,
-                batch_size=batch_size,
-            )
-            self._cache_alpha_star[cache_key] = result
-            return result
-
-        # Converged region: 1.0 < R <= 1 + d (unique root via IVT)
-        low, high = 0.0, 1.0
-        for _ in range(max_iter):
-            mid = (low + high) / 2.0
-            y = resolved.expected_acceptance(mid)
-            if y < cost_ratio:
-                low = mid
-            else:
-                high = mid
-
-        alpha_star = (low + high) / 2.0
-        expected_tokens = resolved.expected_acceptance(alpha_star)
-        residual = abs(expected_tokens - cost_ratio)
-
-        result = SolverResult(
-            alpha_star=round(alpha_star, 4),
-            is_feasible=True,
-            status="converged",
-            cost_ratio=round(cost_ratio, 4),
-            residual=residual,
-            iterations=max_iter,
-            topology_name=resolved.name,
-            batch_size=batch_size,
-        )
-        self._cache_alpha_star[cache_key] = result
-        return result
-
-    def select_optimal_topology(
-        self,
-        alpha: float,
-        batch_size: int = 1,
-        candidate_topologies: Optional[List[Union[str, TreeTopology]]] = None,
-    ) -> Tuple[str, float]:
-        """Finds topology maximizing predicted speedup with catalog-wide fallback gate to T0."""
-        candidates = candidate_topologies or ["T0", "T4", "T8", "T16", "T32"]
-        best_topo = "T0"
-        best_speedup = 1.0
-
-        for cand in candidates:
-            resolved = self._resolve_topology(cand)
-            if resolved.name == "T0":
-                continue
-            speedup = self.evaluate_speedup(resolved, batch_size=batch_size, alpha=alpha)
-            if speedup > best_speedup:
-                best_speedup = speedup
-                best_topo = resolved.name
-
-        # Catalog-wide fallback gate (Review R2 S09)
-        if best_speedup <= 1.0:
-            return "T0", 1.0
-
-        return best_topo, round(best_speedup, 3)
-
-    # --------------------------------------------------------------------------
-    # Backward Compatibility Wrappers (for v0.1 baseline and controllers)
-    # --------------------------------------------------------------------------
-
-    def calculate_alpha_star(
-        self,
-        k: Union[int, str] = 1,
-        batch_size: int = 1,
-        iterations: int = 50,
-    ) -> float:
-        """Solves break-even acceptance rate (backward-compatible float return)."""
-        res = self.solve_alpha_star(topo=k, batch_size=batch_size, max_iter=iterations)
-        if res.alpha_star is not None:
-            return res.alpha_star
-        return 1.0
-
-    @staticmethod
-    def estimate_expected_tokens(k: int, alpha: float) -> float:
-        """Calculates expected accepted tokens per step (linear chain v0.1)."""
-        if k <= 0:
-            return 1.0
-        alpha_clamped = min(max(alpha, 0.0), 1.0)
-        gain = 1.0
-        term = 1.0
-        for _ in range(k):
-            term *= alpha_clamped
-            gain += term
-        return gain
-
-    def select_optimal_budget(
-        self,
-        alpha: float,
-        batch_size: int = 1,
-        candidate_budgets: Optional[List[int]] = None,
-    ) -> Tuple[int, float]:
-        """Finds k* maximizing speedup (backward-compatible integer budget return)."""
-        candidates = candidate_budgets or [0, 2, 3, 4]
-        c_vanilla = self.get_step_cost(0, batch_size=batch_size)
-        best_k = 0
-        best_speedup = 1.0
-
-        for cand_k in candidates:
-            if cand_k == 0:
-                continue
-            c_cand = self.get_step_cost(cand_k, batch_size=batch_size)
-            e_tau = self.estimate_expected_tokens(k=cand_k, alpha=alpha)
-            speedup = (e_tau * c_vanilla) / max(c_cand, 1e-4)
-            if speedup > best_speedup:
-                best_speedup = speedup
-                best_k = cand_k
-
-        return best_k, round(best_speedup, 3)
 
 
 def save_hardware_profile(

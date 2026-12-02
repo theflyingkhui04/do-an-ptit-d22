@@ -293,11 +293,3 @@ def test_cost_driven_handles_nan_alpha_safely_without_crashing():
     assert decision.k == 0
     assert math.isfinite(decision.alpha_ema)
     assert decision.speedup == 1.0
-
-
-def test_tree_adaptive_decision_does_not_inherit_threshold_policy():
-    """Adversarial check: TreeAdaptiveDecision không bị kế thừa nhầm decision_policy='threshold'."""
-    from src.proposer.tree_adaptive import TreeAdaptiveDecision
-
-    dec = TreeAdaptiveDecision(k=4, alpha_ema=0.8, expected_tokens=2.5, reason="tree")
-    assert dec.decision_policy is None

@@ -79,3 +79,38 @@ def test_colab_instructions_name_only_measured_profiles(tmp_path, monkeypatch):
     assert runner.get_colab_instructions("T4")["cost_profile"].startswith("profile_sm_75_remote_t4_step_")
     assert runner.get_colab_instructions("L4")["cost_profile"] is None
     assert runner.get_colab_instructions("H100")["cost_profile"] is None
+
+
+# --- no draft-tree research code and no analytical cost formula (prod-final-cleanup design §7.5) -------------
+
+import importlib
+
+REMOVED_MODULES = ("src.flexsds.core.controller", "src.flexsds.core.tree_topology",
+                   "src.proposer.tree_adaptive", "src.proposer.cost_model")
+
+
+@pytest.mark.parametrize("module", REMOVED_MODULES)
+def test_draft_tree_and_l4_cost_modules_are_removed(module):
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module(module)
+
+
+def test_packages_export_no_tree_or_formula_names():
+    import src.flexsds.core as core
+    import src.proposer as proposer
+    assert not {"TreeTopology", "CANONICAL_TOPOLOGIES", "get_tree_topology",
+                "list_available_topologies", "SolverResult"} & set(core.__all__)
+    assert not {"TreeAdaptiveController", "TreeAdaptiveDecision", "HardwareCostModel"} & set(proposer.__all__)
+
+
+def test_cost_model_keeps_only_measured_tables():
+    model = cm.FlexCostModel.from_json({
+        "cost_matrix_ms": {"k0_b1": 20.0, "k3_b1": 47.8, "topo_T4_b1": 30.0},
+        "forward_costs_median_ms": {"target_c_t": {"1": 18.0}, "draft_c_d": {"1": 3.0}},
+    })
+    assert model.matrix == {(0, 1): 20.0, (3, 1): 47.8}
+    assert (model.forward_target, model.forward_draft) == ({1: 18.0}, {1: 3.0})
+    for name in ("get_forward_costs", "get_step_cost", "evaluate_speedup", "solve_alpha_star",
+                 "select_optimal_topology", "calculate_alpha_star", "estimate_expected_tokens",
+                 "select_optimal_budget"):
+        assert not hasattr(model, name), name

@@ -7,7 +7,6 @@ The campaign evidence they come from is kept on the `develop` branch.
 | Path | What it is | Used by |
 | --- | --- | --- |
 | `profiles/{a10,a100,t4}_component_calibration.json` | Component calibrations recorded by the A10, A100 and T4 benchmark campaigns of 26–29/11/2026 | step-profile building, bootstrap profiles, the cost-driven controller tests |
-| `profiles/hardware_profile_l4.json` | M3-02 component calibration of an NVIDIA L4 | `test_cost_model_l4.py` |
 | `profiles/legacy_vendor_{t4,l4}.json` | Unmeasured vendor profiles of the first releases | tests that check they are still rejected |
 | `m2_03/boundary279_…/vllm-originals/v1/core/sched/scheduler.py` | Unmodified vLLM 0.30.0 scheduler pinned by the M2-03 boundary run | `test_adaptive_scheduler_glue.py` |
 | `m2_03/diagnostics/p177-attention-…tar.gz` | M2-03 P177 attention diagnostic archive | `test_m005_ab.py` |
