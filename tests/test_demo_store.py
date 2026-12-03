@@ -312,3 +312,30 @@ def test_store_names_for_text_filters_come_from_the_reader(pg):
     values = store.text_values()
     assert set(values) == {"seller_name", "buyer_name"}
     assert values["seller_name"] == [payload_with_items_and_tax()["seller"]["name"]]
+
+
+# ---------------------------------------------------------------- 03/12: duplicate uploads and the "Thực hiện" column
+@needs_db
+def test_postgres_store_finds_an_invoice_by_its_image(pg):
+    from src.api.store import PostgresStore
+
+    store = PostgresStore(DB_URL)
+    payload = payload_with_items_and_tax()
+    upload_id, _ = writer.insert_extraction(pg, payload, RUN, source="upload", storage_path="uploads/abc.jpg")
+    assert store.find_invoice_for_image("uploads/abc.jpg") == upload_id
+    assert store.find_invoice_for_image("uploads/other.jpg") is None
+    devset = json.loads(json.dumps(payload))
+    devset["source"]["sample_id"] = "m0_04_001"
+    seed = writer.RunInfo("seed", "adaptive", "qwen2.5-7b-adaptive", "node1_extractor.v2", "devset")
+    devset_id, _ = writer.insert_extraction(pg, devset, seed, source="devset")
+    assert store.find_invoice_for_image("uploads/other.jpg", "m0_04_001") == devset_id
+    assert store.find_invoice_for_image("uploads/other.jpg", "m0_04_999") is None
+
+
+@needs_db
+def test_postgres_store_lists_the_model_when_an_upload_has_no_lane(pg):
+    from src.api.store import PostgresStore
+
+    run = writer.RunInfo("up_000000000001", None, "qwen2.5-7b-vanilla", "node1_extractor.v2", "web upload")
+    writer.insert_extraction(pg, payload_with_items_and_tax(), run, source="upload", storage_path="uploads/x.jpg")
+    assert [row["lane"] for row in PostgresStore(DB_URL).list_invoices()] == ["qwen2.5-7b-vanilla"]

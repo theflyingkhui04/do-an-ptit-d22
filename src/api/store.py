@@ -31,6 +31,7 @@ class Store(Protocol):
     def mark_unfinished_interrupted(self) -> int: ...
     def save_invoice(self, payload: dict, run: writer.RunInfo, *, storage_path: str | None,
                      latency_ms: float | None) -> str: ...
+    def find_invoice_for_image(self, storage_path: str, sample_id: str | None = None) -> str | None: ...
     def list_invoices(self, limit: int = MAX_ROWS) -> list[dict]: ...
     def get_invoice(self, invoice_id: str) -> dict | None: ...
     def categorical_values(self) -> dict[str, list[str]]: ...
@@ -118,11 +119,20 @@ class PostgresStore:
                                                      storage_path=storage_path, latency_ms=latency_ms)
         return invoice_id
 
+    def find_invoice_for_image(self, storage_path: str, sample_id: str | None = None) -> str | None:
+        """The invoice this image already gave: an upload stored under the same content-hash path, or the devset
+        invoice of the console sample image ``sample_id``."""
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT invoice_id FROM invoices WHERE storage_path = %s OR (source = 'devset' AND sample_id = %s) "
+                "ORDER BY created_at, invoice_id LIMIT 1", (storage_path, sample_id)).fetchone()
+        return row[0] if row else None
+
     def list_invoices(self, limit: int = MAX_ROWS) -> list[dict]:
         with self._tx() as conn:
             rows = conn.execute(
                 "SELECT i.invoice_id, i.seller_name, i.issued_date, i.total_amount_value, i.total_amount_currency, "
-                "f.item_count, i.source, i.created_at, r.lane FROM invoices AS i "
+                "f.item_count, i.source, i.created_at, COALESCE(r.lane, r.model_name) FROM invoices AS i "
                 "JOIN v_invoice_facts AS f ON f.invoice_id = i.invoice_id "
                 "JOIN extraction_runs AS r ON r.run_id = i.run_id "
                 "ORDER BY (i.source = 'upload') DESC, i.created_at DESC, i.invoice_id LIMIT %s",
