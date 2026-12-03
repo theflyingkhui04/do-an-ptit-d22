@@ -9,7 +9,11 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from init_invoice_sqlite import semantic_validation_errors
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from src.pipeline.validation import semantic_validation_errors  # noqa: E402
 
 
 DEFAULT_SCHEMA_PATH = Path("src/pipeline/schemas/invoice_extraction.schema.json")
