@@ -146,8 +146,10 @@ def test_bootstrap_profile_rejects_tampered_raw_samples():
 
 
 def test_component_profile_is_not_a_runtime_profile():
-    with pytest.raises(ValueError, match="flexsds profile import"):
+    with pytest.raises(ValueError, match="Import hardware profile") as caught:
         cm.validate_profile(json.loads(A10_COMPONENT.read_text(encoding="utf-8")))
+    # The CLI has no `profile import` command: the only import is the wizard's menu entry.
+    assert "profile import" not in str(caught.value)
 
 
 def test_loader_skips_component_files_in_the_operator_store(tmp_path, monkeypatch):

@@ -190,7 +190,7 @@ COMPONENT_SCHEMA = "flexsds-component-v2"  # calibration output format only; con
 STEP_SCHEMA = "flexsds-step-v1"
 MEASURED_SCHEMAS = (STEP_SCHEMA,)  # the only runtime profile format (design §15)
 COMPONENT_HINT = ("Component calibration profiles are no longer runtime profiles; "
-                  "convert this file with `flexsds profile import <file>`")
+                  "convert this file in the `flexsds` menu: Measure & available profile GPU > Import hardware profile")
 
 
 def _check_identity(meta, models, hardware, target_model, draft_model):
