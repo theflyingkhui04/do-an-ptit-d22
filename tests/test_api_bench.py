@@ -6,9 +6,10 @@ import json
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from src.api.bench import BenchService, load_requests, speedups, summarize
-from tests.api_fakes import FakeStore, endpoint
+from tests.api_fakes import HEADERS, FakeStore, build, endpoint
 
 
 def sse(text_tokens: int) -> bytes:
@@ -83,6 +84,59 @@ def test_speed_run_measures_every_endpoint_at_every_load():
         ("ep_base", 1, 3), ("ep_fast", 1, 3), ("ep_base", 2, 3), ("ep_fast", 2, 3)]
     assert run["result"]["baseline"] == "ep_base" and run["result"]["live"] is True
     assert all(c["speedup_vs_baseline"] is not None for c in cells)
+
+
+def test_a_load_gets_at_least_as_many_requests_as_simultaneous_users():
+    # 8 requests can never put 32 users on an endpoint at once, so the level gets 32
+    row = {**endpoint("ep_a", "vanilla"), "model_id": "model-a"}
+    bench = service(FakeStore(), Registry([row]))
+    run = bench.get(bench.start({"kind": "speed", "endpoint_ids": ["ep_a"], "workload": "W2", "loads": [1, 8, 32],
+                                 "requests": 8, "repeats": 1}))
+    assert [(c["load"], c["n"], c["n_ok"]) for c in run["result"]["cells"]] == [(1, 8, 8), (8, 8, 8), (32, 32, 32)]
+    assert run["progress"] == {"done": 48, "total": 48}
+
+
+def test_warm_up_requests_are_sent_once_per_endpoint_before_the_first_load_and_are_not_measured():
+    posts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": []})
+        posts.append(request.url.host)
+        return httpx.Response(200, content=sse(5), headers={"content-type": "text/event-stream"})
+
+    rows = [{**endpoint(eid, eid), "model_id": "model-x", "base_url": f"https://{eid.replace('_', '-')}.test/v1"}
+            for eid in ("ep_a", "ep_b")]
+    bench = BenchService(FakeStore(), Registry(rows), spawn=lambda target, args: target(*args),
+                         async_client=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+                         new_id=lambda: "bn_000000000001")
+    run = bench.get(bench.start({"kind": "speed", "endpoint_ids": ["ep_a", "ep_b"], "workload": "W2", "loads": [1, 2],
+                                 "requests": 2, "repeats": 1, "warmup": 3}))
+    assert run["status"] == "done", run["error"]
+    assert sorted(posts[:6]) == ["ep-a.test"] * 3 + ["ep-b.test"] * 3 and len(posts) == 6 + 8
+    assert run["progress"] == {"done": 8, "total": 8} and run["result"]["warmup"] == 3
+    assert [c["n"] for c in run["result"]["cells"]] == [2, 2, 2, 2]
+
+
+def test_route_passes_the_warm_up_count_and_bounds_it():
+    class Recorder:
+        def __init__(self) -> None:
+            self.configs: list[dict] = []
+
+        def start(self, config):
+            self.configs.append(config)
+            return "bn_000000000001"
+
+    recorder = Recorder()
+    app, store, _ = build(bench=recorder)
+    ids = [store.list_endpoints()[0]["endpoint_id"]]
+    body = {"kind": "speed", "endpoint_ids": ids, "workload": "W1", "loads": [1, 8, 32], "requests": 8}
+    with TestClient(app) as client:
+        assert client.post("/api/bench", headers=HEADERS, json={**body, "warmup": 3}).status_code == 202
+        assert client.post("/api/bench", headers=HEADERS, json=body).status_code == 202
+        assert client.post("/api/bench", headers=HEADERS, json={**body, "warmup": 4}).status_code == 422
+        assert client.post("/api/bench", headers=HEADERS, json={**body, "loads": [64]}).status_code == 422
+    assert [c["warmup"] for c in recorder.configs] == [3, 0]
 
 
 def test_only_one_measurement_at_a_time():

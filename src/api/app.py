@@ -124,6 +124,7 @@ class BenchIn(BaseModel):
     loads: list[int] = Field(default_factory=lambda: [1, 8], min_length=1, max_length=6)
     requests: int = Field(default=8, ge=1, le=32)
     repeats: int = Field(default=1, ge=1, le=3)
+    warmup: int = Field(default=0, ge=0, le=3)
     sample_id: str | None = Field(default=None, max_length=40)
 
 
