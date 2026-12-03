@@ -141,7 +141,7 @@ function Column({ endpoint, color, answer, base, now }: {
         {r.status === "error" ? (
           <p role="alert" className="min-h-[3em] text-[14px] text-bad">{r.error}</p>
         ) : r.answer ? (
-          <p className="min-h-[3em] text-base leading-normal">{r.answer}</p>
+          <p className="min-h-[3em] whitespace-pre-line text-base leading-normal">{r.answer}</p>
         ) : (
           <p className="min-h-[3em] text-ink-3">
             {r.status === "no_data" ? t.node2NoDataText : t.node2NoAnswerText}

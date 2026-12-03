@@ -111,7 +111,7 @@ function SpeedLive({ result, colors }: { result: SpeedResult; colors: Record<str
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line">
-        <div role="tablist" aria-label={t.metricTabsAria} className="flex flex-wrap gap-1">
+        <div role="tablist" aria-label={t.metricTabsAria} className="grid w-full grid-cols-2 gap-1 sm:flex sm:w-auto sm:flex-wrap">
           {(Object.keys(METRIC_META) as MetricKey[]).map((k) => (
             <button
               key={k}

@@ -20,7 +20,20 @@ describe("charts and trace keep their labels readable", () => {
     expect(chart.tagName).not.toBe("svg");
     expect(within(chart).getByText("1,27 tr")).toBeInTheDocument();
     expect(within(chart).getByText("420K")).toBeInTheDocument();
-    expect(within(chart).getByText("2020-08-10")).toBeInTheDocument();
+    expect(within(chart).getAllByText("2020-08-10")).toHaveLength(2); // under its column on wide screens, beside a row on phones
+  });
+
+  it("never cuts a name: bars get a wide wrapping name column, columns two-line names, phones full rows", () => {
+    render(<BarChart horizontal label="Hóa đơn" rows={[["2020-08-16, MINIMART ANAN", 161500]]} />);
+    expect(within(screen.getByRole("img", { name: "Hóa đơn" })).getByText("2020-08-16, MINIMART ANAN")).not.toHaveClass("truncate");
+
+    render(<BarChart label="Theo cửa hàng" rows={[["NHA SACH GD-TC CAM PHA", 75000], ["MINIMART ANAN", 1573058]]} />);
+    const chart = screen.getByRole("img", { name: "Theo cửa hàng" });
+    for (const name of within(chart).getAllByText("NHA SACH GD-TC CAM PHA")) expect(name).not.toHaveClass("truncate");
+    const phone = chart.querySelector(".sm\\:hidden") as HTMLElement;
+    expect(phone).not.toBeNull();
+    expect(within(phone).getByText("NHA SACH GD-TC CAM PHA")).toBeInTheDocument();
+    expect(within(phone).getByText("1.573.058 VND")).toBeInTheDocument();
   });
 
   it("formats compact values in English locale when EN is active", () => {

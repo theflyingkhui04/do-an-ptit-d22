@@ -77,29 +77,46 @@ function Totals({ table }: { table: DataTable }) {
   const { lang, t } = useI18n();
   const row = table.rows[0] ?? [];
   return (
-    <dl aria-label={t.totalsAria} className="grid overflow-hidden rounded-xl border border-line bg-surface [grid-template-columns:repeat(auto-fit,minmax(min(50%,150px),1fr))]">
-      {table.columns.map((c, i) => (typeof row[i] === "number" ? (
-        <div key={c} className="-ml-px -mt-px grid min-w-0 gap-0.5 border-l border-t border-line px-4 py-3.5">
-          <dt className="text-[12.5px] text-ink-3">{t.kpiLabels[c] ?? c}</dt>
-          <dd className="num m-0 text-[22px] font-bold tracking-tight">{MONEY.test(c) ? formatMoney(row[i] as number, "VND", lang) : formatNumber(row[i] as number, lang)}</dd>
-        </div>
-      ) : null))}
-    </dl>
+    // a 2 x 2 block, or one row of four when there is room: never three tiles and one alone
+    <div className="@container">
+      <dl aria-label={t.totalsAria} className="grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-surface @[700px]:grid-cols-4">
+        {table.columns.map((c, i) => (typeof row[i] === "number" ? (
+          <div key={c} className="-ml-px -mt-px grid min-w-0 gap-0.5 border-l border-t border-line px-4 py-3.5 max-sm:px-3 max-sm:py-2.5">
+            <dt className="text-[12.5px] text-ink-3">{t.kpiLabels[c] ?? c}</dt>
+            <dd className="num m-0 text-[18px] font-bold tracking-tight @[480px]:text-[22px]">
+              {MONEY.test(c) ? <Money text={formatMoney(row[i] as number, "VND", lang)} /> : formatNumber(row[i] as number, lang)}
+            </dd>
+          </div>
+        ) : null))}
+      </dl>
+    </div>
   );
+}
+
+// "2.201.808 VND": the number, and a smaller unit that cannot push it onto two lines
+function Money({ text }: { text: string }) {
+  const unit = /^(.*\S)\s+(\S+)$/.exec(text);
+  if (!unit) return <>{text}</>;
+  return <>{unit[1]} <small className="text-[0.6em] font-semibold text-ink-3">{unit[2]}</small></>;
 }
 
 function ReportText({ text, ungrounded }: { text: string; ungrounded: string[] }) {
   const { t } = useI18n();
   const pattern = ungrounded.length ? new RegExp(`(${ungrounded.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`) : null;
+  const marked = (line: string): ReactNode => (pattern
+    ? line.split(pattern).map((part, j) => (ungrounded.includes(part)
+      ? <mark key={j} title={t.ungroundedTooltip} className="rounded bg-warn-tint px-0.5 font-semibold text-warn">{part}</mark>
+      : part))
+    : line);
   return (
     <div className="grid max-w-[68ch] gap-2.5 text-[15px] leading-relaxed">
-      {text.split(/\n+/).filter((p) => p.trim()).map((p, i) => (
-        <p key={i}>
-          {pattern ? p.split(pattern).map((part, j) => (ungrounded.includes(part)
-            ? <mark key={j} title={t.ungroundedTooltip} className="rounded bg-warn-tint px-0.5 font-semibold text-warn">{part}</mark>
-            : part)) : p}
-        </p>
-      ))}
+      {text.split(/\n+/).filter((p) => p.trim()).map((p, i) => {
+        // the model writes Markdown headings ("### Phân tích theo cửa hàng:"): show the words as a heading, not the marks
+        const heading = /^#{1,6}\s+(.+?):?\s*$/.exec(p);
+        return heading
+          ? <h4 key={i} className="mt-1 text-[15px] font-bold">{marked(heading[1])}</h4>
+          : <p key={i}>{marked(p)}</p>;
+      })}
     </div>
   );
 }

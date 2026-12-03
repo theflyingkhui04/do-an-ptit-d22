@@ -467,7 +467,7 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
       <PageHead title={t.pageNode1} />
 
       <Panel title={t.inputPanel} icon={ImageUp}>
-        <div className="grid gap-4 lg:grid-cols-[170px_minmax(0,1fr)_auto] lg:items-center">
+        <div className="grid gap-4 sm:grid-cols-[170px_minmax(0,1fr)] sm:items-start">
           <label
             onDragOver={(e) => {
               e.preventDefault();
@@ -500,30 +500,29 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
             <div>
               <b className="block truncate text-[15px]">{file ? file.name : t.selectImage}</b>
               <span className="text-[13px] text-ink-3">{t.imageConstraints}</span>
-              <div className="mt-1.5 flex flex-wrap gap-2">
+              <div className="mt-1.5 grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,215px),1fr))]">
                 {SAMPLES.map((s) => (
                   <button key={s.id} type="button" onClick={() => pickSample(s)} className="flex items-center gap-2 rounded-lg border border-line py-1 pl-1 pr-2.5 text-left text-[12.5px] text-ink-2 hover:bg-sunken">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={s.file} alt="" className="size-9 rounded-md object-cover object-top" />
-                    <span className="max-w-[160px] truncate">{s.label}</span>
+                    <span className="min-w-0">{s.label}</span>
                   </button>
                 ))}
               </div>
             </div>
             <div className="grid gap-1.5">
               <span className="text-[13.5px] font-semibold">{t.selectLlm}</span>
-              <EndpointChips
-                endpoints={endpoints}
-                selected={selected}
-                onToggle={(id) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(-6)))}
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <EndpointChips
+                  endpoints={endpoints}
+                  selected={selected}
+                  onToggle={(id) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(-6)))}
+                />
+                <Button icon={Play} loading={busy} disabled={!file || selected.length === 0 || busy} onClick={run} className="ml-auto">
+                  {busy ? t.runningBtn : t.startRun}
+                </Button>
+              </div>
             </div>
-          </div>
-
-          <div className="grid gap-2 lg:min-w-[170px]">
-            <Button icon={Play} loading={busy} disabled={!file || selected.length === 0 || busy} onClick={run}>
-              {busy ? t.runningBtn : t.startRun}
-            </Button>
           </div>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}

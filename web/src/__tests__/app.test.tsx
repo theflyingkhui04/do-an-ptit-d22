@@ -649,6 +649,96 @@ describe("benchmark page", () => {
   });
 });
 
+describe("layout on every screen size", () => {
+  it("lists the five pages in a bottom bar on phones", async () => {
+    open("node2", fakeApi());
+    const user = userEvent.setup();
+    const bar = await screen.findByRole("navigation", { name: "Chuyển trang" });
+    expect(bar).toHaveClass("md:hidden");
+    expect(screen.getByRole("navigation", { name: "Điều hướng" })).toHaveClass("hidden", "md:flex");
+    for (const label of ["Trích xuất", "Truy vấn", "Báo cáo", "Hiệu năng", "Endpoint"]) {
+      expect(within(bar).getByText(label)).toBeInTheDocument();
+    }
+    expect(within(bar).getByRole("link", { name: /^Truy vấn/ })).toHaveAttribute("aria-current", "page");
+    await user.click(within(bar).getByRole("link", { name: /^Hiệu năng/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Đo hiệu năng" })).toBeInTheDocument();
+    expect(within(bar).getByRole("link", { name: /^Hiệu năng/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("keeps the header on one line: short status and an icon-only add button on phones", async () => {
+    open("node1", fakeApi());
+    const status = await screen.findByTestId("endpoint-summary");
+    expect(status).toHaveAccessibleName("2/2 hoạt động");
+    expect(within(status).getByText("2/2")).toBeInTheDocument();
+    expect(within(status).getByText("hoạt động")).toHaveClass("max-wide:hidden");
+    const add = screen.getByRole("button", { name: "Thêm endpoint" });
+    expect(within(add).getByText("Thêm endpoint")).toHaveClass("max-md:hidden");
+  });
+
+  it("says it is connecting until the server answers", async () => {
+    let answer!: (value: { endpoints: Endpoint[] }) => void;
+    const endpoints = vi.fn(() => new Promise<{ endpoints: Endpoint[] }>((resolve) => {
+      answer = resolve;
+    }));
+    open("node1", fakeApi({ endpoints }));
+    expect(await screen.findByText("Đang kết nối máy chủ…", undefined, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.getByText(/30–60 giây/)).toBeInTheDocument();
+    await act(async () => answer({ endpoints: ENDPOINTS }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Trích xuất hóa đơn" })).toBeInTheDocument();
+    expect(screen.queryByText("Đang kết nối máy chủ…")).toBeNull();
+  });
+
+  it("scales big screens up to the proportions of a 1280 px laptop", () => {
+    const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
+    for (const [width, zoom] of [["1408", "1.1"], ["1920", "1.5"], ["2560", "2"]]) {
+      expect(css).toMatch(new RegExp(`@media \\(min-width: ${width}px\\)[^}]*zoom: ${zoom.replace(".", "\\.")};`));
+    }
+    const shell = readFileSync(join(process.cwd(), "src/components/Console.tsx"), "utf8");
+    expect(shell).toContain("min-h-[calc(100vh/var(--z,1))]");
+    expect(shell).toContain("md:h-[calc(100vh/var(--z,1))]");
+    expect(shell).not.toMatch(/(min-h|md:h)-screen/);
+  });
+
+  it("keeps the line breaks of a Node 2 answer", async () => {
+    open("node2", fakeApi({ ask: vi.fn(async () => question({ answer: "Các ngày:\n- 01/08: 10.000" })) }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^Q1/ }));
+    const [text] = await screen.findAllByText(/Các ngày:/);
+    expect(text).toHaveClass("whitespace-pre-line");
+  });
+
+  it("shows '###' lines of a Node 3 report as headings, and totals two by two with a small unit", async () => {
+    const report = vi.fn(async (endpointId: string) => ({
+      ...REPORT,
+      report: { ...REPORT.report, text: "### Phân tích theo cửa hàng:\n1. MINIMART ANAN: 3.912.548 đồng" },
+      endpoint: { endpoint_id: endpointId, name: endpointId === BASE ? "vanilla" : "adaptive" },
+    }));
+    open("node3", fakeApi({ report }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Chi tiêu gần đây" }));
+    expect((await screen.findAllByRole("heading", { name: "Phân tích theo cửa hàng" }))[0]).toBeInTheDocument();
+    expect(screen.queryByText(/###/)).toBeNull();
+    const totals = screen.getByLabelText("Tổng hợp số liệu");
+    expect(totals).toHaveClass("grid-cols-2");
+    expect(totals).toHaveTextContent("3.912.548 VND");
+    expect(within(totals).getAllByText("VND").length).toBeGreaterThan(0);
+  });
+
+  it("shows whole sample names and the run button beside the endpoint choice in Node 1", async () => {
+    open("node1", fakeApi());
+    const sample = await screen.findByRole("button", { name: /MINIMART ANAN, 10\/08\/2020/ });
+    expect(within(sample).getByText("MINIMART ANAN, 10/08/2020")).not.toHaveClass("truncate");
+    const run = screen.getByRole("button", { name: "Bắt đầu" });
+    expect(screen.getByRole("group", { name: "Chọn LLM" }).parentElement).toContainElement(run);
+  });
+
+  it("shows the benchmark metric tabs two by two on phones", async () => {
+    open("result", fakeApi({ benches: vi.fn(async () => ({ runs: [speedRun()] })) }));
+    const tabs = await screen.findByRole("tablist", { name: "Chỉ số hiệu năng" });
+    expect(tabs).toHaveClass("grid", "grid-cols-2", "sm:flex");
+  });
+});
+
 describe("no secret in the frontend", () => {
   it("never references backend credentials", () => {
     const forbidden = /MODAL_PROXY_TOKEN|SUPABASE_SERVICE_KEY|DEMO_DATABASE_URL|DEMO_READER_DATABASE_URL|DEMO_KEY\b/;

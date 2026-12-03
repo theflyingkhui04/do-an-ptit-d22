@@ -27,7 +27,7 @@ export function LanguageSwitcher({ className }: { className?: string }) {
       aria-label={t.langToggleLabel}
       className={cx("inline-flex items-center rounded-lg border border-line bg-sunken p-0.5 text-[12.5px]", className)}
     >
-      <Languages aria-hidden className="mx-1.5 size-3.5 text-ink-3" />
+      <Languages aria-hidden className="mx-1.5 size-3.5 text-ink-3 max-md:hidden" />
       {(["vi", "en"] as Lang[]).map((code) => (
         <button
           key={code}
