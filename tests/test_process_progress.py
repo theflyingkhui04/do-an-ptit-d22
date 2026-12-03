@@ -130,7 +130,7 @@ def test_profile_cancel_is_a_clean_cli_exit(monkeypatch,capsys):
     from flexsds.cli import main as cli
     def cancel(*a,**kw):raise KeyboardInterrupt
     monkeypatch.setattr(cli,'run_hardware_micro_benchmark',cancel)
-    assert cli.main(['profile','--benchmark'])==130
+    assert cli.main(['profile','--measure'])==130
     assert 'Calibration cancelled.' in capsys.readouterr().out
 
 

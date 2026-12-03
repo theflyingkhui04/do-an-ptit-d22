@@ -6,7 +6,7 @@ import math
 from typing import Dict, Tuple, List, Optional
 from collections import deque
 
-CALIBRATE_HINT = "No measured step-cost profile for this GPU: calibrate it with `flexsds profile --benchmark`."
+CALIBRATE_HINT = "No measured step-cost profile for this GPU: calibrate it with `flexsds profile --measure`."
 
 
 class MissingCostProfileError(ValueError):

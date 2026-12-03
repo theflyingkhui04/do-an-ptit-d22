@@ -24,7 +24,7 @@ Bài toán trọng tâm là giảm độ trễ decode và hạn chế negative s
 |---|---|
 | Phục vụ EAGLE qua CLI | `flexsds serve` triển khai lên Modal hoặc GPU cục bộ; chỉ báo `Inference verified` khi `/health`, `/v1/models` và một completion thật đều trả về. |
 | Hardware-Adaptive EAGLE | Chọn một `K` cho cả batch theo chi phí đo, ước lượng tỉ lệ chấp nhận hình học có chiết khấu, hiệu chỉnh chi phí trực tuyến theo thời gian bước đo được, bảo vệ bộ nhớ khi KV cache hoặc VRAM sắp cạn. |
-| Hồ sơ chi phí | Đóng gói sẵn hồ sơ đo theo bước phục vụ cho NVIDIA T4, A10 và A100-SXM4-80GB, cùng hồ sơ khởi tạo cho L40S. GPU khác được hiệu chuẩn bằng `flexsds profile --benchmark`. |
+| Hồ sơ chi phí | Đóng gói sẵn hồ sơ đo theo bước phục vụ cho NVIDIA T4, A10 và A100-SXM4-80GB, cùng hồ sơ khởi tạo cho L40S. GPU khác được hiệu chuẩn bằng `flexsds profile --measure`. |
 | GPU chưa hiệu chuẩn | Không tạo endpoint nào, kể cả `--no-adaptive` và `--vanilla`; FlexSDS không dùng công thức chi phí dự phòng. |
 | Benchmark | `flexsds benchmark` chạy ba làn × ba workload × các mức đồng thời trên Modal, mỗi hàng trên một card, rồi kiểm định và tổng hợp. |
 | Tree-adaptive | Ngoài phạm vi: vLLM 0.30.0 chỉ nhận một `K` vô hướng cho cả batch. |
@@ -59,7 +59,7 @@ Mọi chế độ phục vụ (adaptive, `--no-adaptive` là EAGLE với `K` c�
 ### Hiệu chuẩn GPU trên Modal
 
 ```bash
-flexsds profile --benchmark --backend modal --gpu A10 \
+flexsds profile --measure --backend modal --gpu A10 \
   --target Qwen/Qwen2.5-7B-Instruct-AWQ \
   --draft duckhoi/qwen2.5-7b-eagle3.1-speculator
 ```

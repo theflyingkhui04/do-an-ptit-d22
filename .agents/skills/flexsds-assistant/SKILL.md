@@ -26,7 +26,7 @@ hardware/profile inspection, serving configuration previews and CLI diagnosis.
    CPU fallback means CUDA was not detected by this Python environment, not proof
    that no physical GPU exists. CPU memory is RAM, never serving VRAM. A GPU with
    no measured profile has no profile at all and cannot serve any endpoint
-   (adaptive, `--no-adaptive` or `--vanilla`); suggest `flexsds profile --benchmark`.
+   (adaptive, `--no-adaptive` or `--vanilla`); suggest `flexsds profile --measure`.
 4. For configuration obtain both nonempty target and draft IDs plus backend.
    Ask for missing inputs. Reject option-like IDs and control characters; pass
    IDs as individual argv values with shell-appropriate quoting, never shell
@@ -48,7 +48,7 @@ hardware/profile inspection, serving configuration previews and CLI diagnosis.
    Modal uses an estimated remote GPU budget, not local free memory.
 5. Default to inspection/explanation/dry-run. A question such as "can this run?"
    does not authorize a launch. Real `serve`, background start, `stop`, paid GPU
-   allocation (including `benchmark run` and `profile --benchmark --backend modal`),
+   allocation (including `benchmark run` and `profile --measure --backend modal`),
    deployment and credential changes require explicit user intent. `benchmark stop
    --campaign-id ID` cancels only that campaign's GPU calls; without an ID it stops
    the shared Modal app and every campaign on it.

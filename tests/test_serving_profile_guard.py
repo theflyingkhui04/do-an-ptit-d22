@@ -51,9 +51,9 @@ def test_eagle_adaptive_still_requires_empirical_profile(extra, capsys, tmp_path
     assert "No measured latency profile" in capsys.readouterr().out
 
 
-def test_profile_benchmark_cpu_fails_without_success(capsys, monkeypatch):
+def test_profile_measure_cpu_fails_without_success(capsys, monkeypatch):
     monkeypatch.setattr('flexsds.cli.main.detect_hardware', lambda: HardwareInfo('CPU','cpu',0,0,'',False))
-    assert main(['profile', '--benchmark']) == 1
+    assert main(['profile', '--measure']) == 1
     output = capsys.readouterr().out
     assert 'Calibration failed' in output
     assert 'Calibrated & saved' not in output

@@ -21,7 +21,7 @@ class FlexCostModel:
     """A measured step-cost profile: the matrix C(k, B) in ms and the forward-pass tables stored with it.
 
     It only holds measured numbers; nothing here estimates a cost. A GPU without a measured profile is
-    refused and pointed at `flexsds profile --benchmark`.
+    refused and pointed at `flexsds profile --measure`.
     """
 
     def __init__(
@@ -293,7 +293,7 @@ def load_profile_for_hardware(
     3. Packaged measured profiles of this exact card.
 
     Nothing else: with no measured profile the result is (None, "") whatever ``strict`` is, so callers refuse to
-    serve until the GPU is calibrated (`flexsds profile --benchmark`). ``strict`` only decides whether a
+    serve until the GPU is calibrated (`flexsds profile --measure`). ``strict`` only decides whether a
     malformed user/custom profile raises (non-strict) or is skipped (strict).
     """
     sm_arch = hw_info.sm_architecture if hw_info else "sm_89"
@@ -305,7 +305,7 @@ def load_profile_for_hardware(
         if strict and data.get("metadata", {}).get("schema") in MEASURED_SCHEMAS:
             validate_profile(data, hw_info, target_model, draft_model)
         elif strict:
-            raise ValueError("Profile has no verified worker measurements; recalibrate with `flexsds profile --benchmark`")
+            raise ValueError("Profile has no verified worker measurements; recalibrate with `flexsds profile --measure`")
         if sm_arch == "sm_80" and data.get("metadata", {}).get("schema") not in MEASURED_SCHEMAS:
             meta = data.get("metadata", {})
             matrix = data.get("cost_matrix_ms", {})

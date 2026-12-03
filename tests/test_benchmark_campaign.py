@@ -231,7 +231,7 @@ def test_ensure_adaptive_profiles_fail_closed_and_auto_calibrate(tmp_path, monke
         )
     msg = str(exc_info.value)
     assert "T4" in msg and "L40S" in msg and "A100" in msg
-    assert "flexsds profile --benchmark --backend modal --gpu" in msg
+    assert "flexsds profile --measure --backend modal --gpu" in msg
 
     # With --auto-calibrate, calls run_hardware_micro_benchmark only for missing GPUs (skips ready A10).
     calibrated: list[tuple[str, str]] = []
@@ -244,7 +244,7 @@ def test_ensure_adaptive_profiles_fail_closed_and_auto_calibrate(tmp_path, monke
                 "profile_path": str(tmp_path / f"{g}.json") if g in ready_after else None,
                 "profile_name": f"{g}.json" if g in ready_after else None,
                 "profile_sha256": "f" * 64 if g in ready_after else None,
-                "calibrate_command": f"flexsds profile --benchmark --backend modal --gpu {g}",
+                "calibrate_command": f"flexsds profile --measure --backend modal --gpu {g}",
             }
             for g in gpus
         }

@@ -37,7 +37,7 @@ def test_serve_refuses_every_endpoint_on_an_uncalibrated_gpu(backend, mode, tmp_
     _fake_preflight(monkeypatch)
     assert main(["serve", "--backend", backend, "--gpu", "T4", "--target", TARGET, "--dry-run", *MODES[mode]]) == 1
     out = capsys.readouterr().out
-    assert "No measured latency profile" in out and "flexsds profile --benchmark" in out
+    assert "No measured latency profile" in out and "flexsds profile --measure" in out
     assert "for static speculation" not in out
 
 
@@ -78,7 +78,7 @@ def test_profile_lookup_reports_a_missing_profile(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(cli_main, "detect_hardware", lambda: L4)
     assert main(["profile"]) == 1
     out = capsys.readouterr().out
-    assert "flexsds profile --benchmark" in out
+    assert "flexsds profile --measure" in out
     assert "conservative_analytical_fallback" not in out and "Linked hardware profile" not in out
 
 

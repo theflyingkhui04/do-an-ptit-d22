@@ -37,7 +37,7 @@ Development dùng `modal serve`: giữ terminal mở; Ctrl-C dừng phiên. `--d
 ## Đo profile thực trên GPU Modal
 
 ```bash
-flexsds profile --benchmark --backend modal --gpu A10 \
+flexsds profile --measure --backend modal --gpu A10 \
   --target Qwen/Qwen2.5-7B-Instruct-AWQ \
   --draft duckhoi/qwen2.5-7b-eagle3.1-speculator
 ```

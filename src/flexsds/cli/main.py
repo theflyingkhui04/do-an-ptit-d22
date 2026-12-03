@@ -159,7 +159,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "clear": "flexsds clear modal",
         "detect": "flexsds detect",
         "inspect": "flexsds inspect duckhoi/qwen2.5-7b-eagle3.1-speculator",
-        "profile": "flexsds profile --benchmark --backend modal --gpu A10",
+        "profile": "flexsds profile --measure --backend modal --gpu A10",
         "benchmark": "flexsds benchmark --mode fast --dry-run",
         "stop": "flexsds stop",
         "auth": "flexsds auth status",
@@ -191,7 +191,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     # Command: profile
     profile_parser = add_command(subparsers, "profile", help="Load hardware cost profile for current GPU")
     profile_parser.add_argument(
-        "--benchmark",
+        "--measure",
         action="store_true",
         help="Measure real model costs on CUDA and save a profile (may take minutes)",
     )
@@ -211,7 +211,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "--model",
         type=str,
         default=None,
-        help="Model identifier override for benchmarking",
+        help="Target model override for --measure (takes precedence over --target)",
     )
 
     profile_parser.add_argument("--measure-mode", choices=["fast", "full"], default="full", help="Measurement repetitions: fast (5) or full (50)")
@@ -374,7 +374,7 @@ def _calibrated_profile(serving_hw: HardwareInfo, target_model: str, draft_model
         print(
             f"\n\033[1;31m✖ [Hardware Profile Error] No measured latency profile for GPU "
             f"'{serving_hw.device_name} ({serving_hw.sm_architecture})'. Every FlexSDS endpoint (adaptive, static "
-            f"or vanilla) needs a calibrated GPU: run `flexsds profile --benchmark`.\033[0m"
+            f"or vanilla) needs a calibrated GPU: run `flexsds profile --measure`.\033[0m"
         )
         return None
     print(f"\033[32m✔ Linked hardware profile: {profile_name}\033[0m")
@@ -520,7 +520,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.command == "profile":
-        if getattr(args, "benchmark", False):
+        if args.measure:
             target_model = args.model or args.target
             draft_model = args.draft
             if args.backend == "modal":
@@ -543,7 +543,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         _, profile_name = load_profile_for_hardware(hw_info, strict=True)
         if not profile_name:
             print(f"\nNo measured profile for {hw_info.device_name} ({hw_info.sm_architecture}): "
-                  "run `flexsds profile --benchmark`.")
+                  "run `flexsds profile --measure`.")
             return 1
         print(f"\n\033[1;32m✔ Linked hardware profile: {profile_name}\033[0m")
         return 0

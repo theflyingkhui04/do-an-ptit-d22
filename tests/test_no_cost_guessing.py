@@ -21,7 +21,7 @@ def test_cost_profile_uses_the_closest_measured_batch_and_ties_to_the_smaller():
 
 
 def test_missing_cost_error_is_a_value_error_naming_the_calibration_command():
-    with pytest.raises(ValueError, match="flexsds profile --benchmark"):
+    with pytest.raises(ValueError, match="flexsds profile --measure"):
         CostProfile().get_cost(0, 1)
 
 

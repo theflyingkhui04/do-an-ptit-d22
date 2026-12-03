@@ -148,7 +148,7 @@ def resolve_adaptive_profiles(
     for gpu in gpus:
         hw_info = build_remote_hardware_info("modal", gpu)
         cal_cmd = (
-            f"flexsds profile --benchmark --backend modal --gpu {gpu} "
+            f"flexsds profile --measure --backend modal --gpu {gpu} "
             f"--target {target_model} --draft {draft_model}"
         )
         found_path: Path | None = None

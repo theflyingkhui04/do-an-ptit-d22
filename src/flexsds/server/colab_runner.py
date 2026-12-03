@@ -18,7 +18,7 @@ class ColabServingRunner:
         """Returns notebook URL and instructions for running FlexSDS on Google Colab.
 
         ``cost_profile`` names the packaged measured profile of that card, or is None when the card has never been
-        calibrated (`flexsds serve` then refuses it until `flexsds profile --benchmark` succeeds).
+        calibrated (`flexsds serve` then refuses it until `flexsds profile --measure` succeeds).
         """
         from flexsds.core.cost_model import load_profile_for_hardware
         from flexsds.core.hardware import build_remote_hardware_info

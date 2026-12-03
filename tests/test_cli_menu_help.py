@@ -55,3 +55,24 @@ def test_each_command_help_has_usage_and_example_without_runtime(command,monkeyp
     assert result.value.code == 0
     output=capsys.readouterr().out
     assert 'usage: flexsds' in output and 'Example: flexsds' in output
+
+
+def test_profile_measure_flag_works_next_to_measure_mode():
+    args=cli.parse_args(['profile','--measure','--measure-mode','fast'])
+    assert args.measure is True and args.measure_mode == 'fast'
+    assert cli.parse_args(['profile']).measure is False
+
+
+def test_profile_benchmark_flag_is_gone(capsys):
+    with pytest.raises(SystemExit) as result:
+        cli.parse_args(['profile','--benchmark'])
+    assert result.value.code == 2
+    assert 'unrecognized arguments: --benchmark' in capsys.readouterr().err
+
+
+def test_profile_help_names_only_the_measure_flag(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(['profile','--help'])
+    output=' '.join(capsys.readouterr().out.split())
+    assert 'Example: flexsds profile --measure --backend modal --gpu A10' in output
+    assert '--benchmark' not in output and 'benchmarking' not in output

@@ -468,7 +468,7 @@ def test_profile_batches_flag_limits_the_calibration_grid(monkeypatch):
     monkeypatch.setattr(cli, "run_hardware_micro_benchmark", fake_benchmark)
     monkeypatch.setattr(cli, "print_banner", lambda hw: None)
     monkeypatch.setattr(cli, "detect_hardware", lambda: HardwareInfo("CPU", "cpu", 0, 0, "N/A", False))
-    cli.main(["profile", "--benchmark", "--backend", "modal", "--gpu", "T4", "--batches", "1,2,4,8",
+    cli.main(["profile", "--measure", "--backend", "modal", "--gpu", "T4", "--batches", "1,2,4,8",
               "--target", "Qwen/Qwen2.5-7B-Instruct-AWQ", "--draft", "duckhoi/qwen2.5-7b-eagle3.1-speculator"])
     assert seen["batch_sizes"] == [1, 2, 4, 8]
 
@@ -493,7 +493,7 @@ def test_profile_memory_share_flag_is_validated_and_forwarded(monkeypatch):
     monkeypatch.setattr(cli, "run_hardware_micro_benchmark", fake_benchmark)
     monkeypatch.setattr(cli, "print_banner", lambda hw: None)
     monkeypatch.setattr(cli, "detect_hardware", lambda: HardwareInfo("CPU", "cpu", 0, 0, "N/A", False))
-    cli.main(["profile", "--benchmark", "--backend", "modal", "--gpu", "T4", "--gpu-memory-utilization", "0.95"])
+    cli.main(["profile", "--measure", "--backend", "modal", "--gpu", "T4", "--gpu-memory-utilization", "0.95"])
     assert seen["gpu_memory_utilization"] == 0.95
 
 
