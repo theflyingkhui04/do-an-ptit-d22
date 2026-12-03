@@ -30,7 +30,6 @@ DEMO_VIEW_COLUMNS = {"v_upload_facts": ("invoice_id", "source", "uploaded_at", "
 VIETNAM = timezone(timedelta(hours=7))  # Asia/Ho_Chi_Minh, no daylight saving
 ROW_LIMIT = 200
 ANSWER_TABLE_ROWS = 50
-ANSWER_LIST_ROWS = 5  # the answer prompt lists at most 5 rows and says how many remain
 EMPTY_CELL = "không có"  # how a NULL cell reaches the answer model (an empty cell invited a made-up number)
 NO_DATA_ANSWER = "Không có dữ liệu khớp câu hỏi."
 NODE2_MAX_TOKENS = 256
@@ -274,10 +273,10 @@ def _candidates(token: str) -> set[float]:
     return values
 
 
-def _allowed_numbers(rows: list[list[Any]], question: str) -> set[float]:
+def _allowed_numbers(rows: list[list[Any]], question: str, listing: bool = False) -> set[float]:
     allowed = {float(len(rows))}
-    if len(rows) > ANSWER_LIST_ROWS:  # the answer prompt asks how many rows remain after the first ones
-        allowed.add(float(len(rows) - ANSWER_LIST_ROWS))
+    if listing:  # a Node 2 answer lists the first rows and says how many remain; models do not keep to exactly 5
+        allowed |= {float(n) for n in range(1, len(rows))}
     texts = [question]
     for row in rows:
         for cell in row:
@@ -321,9 +320,10 @@ def _table_text(columns: list[str], rows: list[list[Any]]) -> str:
     return "\n".join(lines)
 
 
-def ungrounded_numbers(text: str, rows: list[list[Any]], question: str) -> list[str]:
-    """Numbers of ``text`` that match no value of ``rows``, the row count or ``question`` (same rule as the answer check)."""
-    allowed = _allowed_numbers(rows, question)
+def ungrounded_numbers(text: str, rows: list[list[Any]], question: str, listing: bool = False) -> list[str]:
+    """Numbers of ``text`` that match no value of ``rows``, the row count or ``question`` (same rule as the answer check);
+    ``listing`` also accepts the count of rows an answer says are left."""
+    allowed = _allowed_numbers(rows, question, listing)
     return [token for token in quoted_numbers(text)
             if not any(abs(c - a) <= 0.5 for c in _candidates(token) for a in allowed)]
 
@@ -412,7 +412,7 @@ class QuestionService:
         text = text or ""
         result["answer"] = text or None
         result["foreign_words"] = foreign_words(text)
-        result["ungrounded_numbers"] = ungrounded_numbers(text, rows, question)
+        result["ungrounded_numbers"] = ungrounded_numbers(text, rows, question, listing=True)
         if not text:
             result["warning"] = "empty_answer"
         elif result["foreign_words"]:

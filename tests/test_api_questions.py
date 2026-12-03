@@ -343,7 +343,12 @@ def test_node2_prompt_v4_names_the_columns_for_spending_and_tax_words():
 def test_remaining_rows_and_list_ordinals_are_not_unverified_numbers():
     rows = [[f"2020-09-{day}", 1000.0 * day] for day in range(11, 21)]
     answer = "Năm ngày đầu: 11.000, 12.000, 13.000, 14.000 và 15.000. Còn lại 5 dòng nữa."
-    assert ungrounded_numbers(answer, rows, "Tổng tiền theo từng ngày?") == []
+    assert ungrounded_numbers(answer, rows, "Tổng tiền theo từng ngày?", listing=True) == []
+    # 03/12 live Q5: the model listed 9 of 10 rows, not 5, and said one row was left
+    nine = "Chín ngày: 11.000, 12.000, 13.000, 14.000, 15.000, 16.000, 17.000, 18.000, 19.000. Còn lại 1 dòng nữa."
+    assert ungrounded_numbers(nine, rows, "Tổng tiền theo từng ngày?", listing=True) == []
+    # a report (no listing rule) still flags a small invented number
+    assert ungrounded_numbers("Tổng 11.000, tăng 7%.", rows, "báo cáo") == ["7"]
     listed = "Danh sách:\n1. A: 1.000\n9. B: 9.000\n10. C: 10.000"
     assert ungrounded_numbers(listed, [["A", 1000.0], ["B", 9000.0], ["C", 10000.0]], "câu hỏi") == []
     assert ungrounded_numbers("Tổng số lượng là 4.930.094.", [["Sua kun cam dau", None]], "câu hỏi") == ["4.930.094"]
