@@ -155,6 +155,15 @@ describe("work keeps running on other pages", () => {
   });
 });
 
+describe("node 2 samples", () => {
+  it("asks Q2 about the item on the most invoices", async () => {
+    const api = fakeApi();
+    open("node2", api);
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Q2Mặt hàng có trong nhiều hóa đơn nhất/ }));
+    await waitFor(() => expect(api.ask).toHaveBeenCalledWith("Mặt hàng nào có trong nhiều hóa đơn nhất?", expect.any(String)));
+  });
+});
+
 describe("sidebar", () => {
   it("collapses to the icon rail with the same logo and remembers the choice", async () => {
     window.localStorage.clear();

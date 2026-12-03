@@ -108,7 +108,7 @@ requirement to copy one fixed SQL string.
 | ID | Câu hỏi nghiệp vụ | View ưu tiên | Phép tính/kết quả mong đợi |
 |---|---|---|---|
 | Q1 | Tổng chi tiêu trong tháng 08/2020 là bao nhiêu? | `v_invoice_facts` | `SUM(total_amount_value)` lọc theo khoảng `issued_date`. |
-| Q2 | Mặt hàng nào được mua nhiều nhất? | `v_item_facts` | `SUM(quantity_value)` theo `description`, sắp xếp giảm dần. |
+| Q2 | Mặt hàng nào có trong nhiều hóa đơn nhất? | `v_item_facts` | `COUNT(DISTINCT invoice_id)` theo `description`, sắp xếp giảm dần (không dựa vào số lượng, cột OCR hay đọc sai). |
 | Q3 | Cửa hàng nào có tổng giá trị hóa đơn cao nhất? | `v_invoice_facts` | `SUM(total_amount_value)` theo `seller_name`. |
 | Q4 | Có bao nhiêu hóa đơn có phát sinh VAT? | `v_invoice_facts` hoặc `v_tax_facts` | Đếm hóa đơn có `vat_amount_value` hoặc dòng thuế tương ứng. |
 | Q5 | Tổng tiền theo từng ngày lập hóa đơn là bao nhiêu? | `v_invoice_facts` | `SUM(total_amount_value)` theo `issued_date`, sắp xếp tăng dần. |

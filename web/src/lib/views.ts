@@ -36,7 +36,7 @@ export interface SampleQuestion {
 const QUESTIONS_BY_LANG: Record<Lang, SampleQuestion[]> = {
   vi: [
     { id: "Q1", short: "Tổng chi tiêu tháng 08/2020", question: "Tổng chi tiêu trong tháng 08/2020 là bao nhiêu?" },
-    { id: "Q2", short: "Mặt hàng mua nhiều nhất", question: "Mặt hàng nào được mua nhiều nhất?" },
+    { id: "Q2", short: "Mặt hàng có trong nhiều hóa đơn nhất", question: "Mặt hàng nào có trong nhiều hóa đơn nhất?" },
     { id: "Q3", short: "Cửa hàng giá trị cao nhất", question: "Cửa hàng nào có tổng giá trị hóa đơn cao nhất?" },
     { id: "Q4", short: "Số hóa đơn có VAT", question: "Có bao nhiêu hóa đơn có phát sinh VAT?" },
     { id: "Q5", short: "Tổng tiền theo ngày", question: "Tổng tiền theo từng ngày lập hóa đơn là bao nhiêu?" },
@@ -44,7 +44,7 @@ const QUESTIONS_BY_LANG: Record<Lang, SampleQuestion[]> = {
   ],
   en: [
     { id: "Q1", short: "Total spend in 08/2020", question: "Tổng chi tiêu trong tháng 08/2020 là bao nhiêu?" },
-    { id: "Q2", short: "Most purchased item", question: "Mặt hàng nào được mua nhiều nhất?" },
+    { id: "Q2", short: "Item on the most invoices", question: "Mặt hàng nào có trong nhiều hóa đơn nhất?" },
     { id: "Q3", short: "Highest-value store", question: "Cửa hàng nào có tổng giá trị hóa đơn cao nhất?" },
     { id: "Q4", short: "Invoices with VAT", question: "Có bao nhiêu hóa đơn có phát sinh VAT?" },
     { id: "Q5", short: "Daily spending total", question: "Tổng tiền theo từng ngày lập hóa đơn là bao nhiêu?" },
