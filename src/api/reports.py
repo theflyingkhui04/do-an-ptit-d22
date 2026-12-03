@@ -154,6 +154,12 @@ class ReportService:
         metrics = caller.last_metrics.as_dict() if getattr(caller, "last_metrics", None) else {}
         return response, metrics
 
+    def source_data(self, limit: int | None) -> dict[str, Any]:
+        """The fixed tables of a scope, as the web shows them before any report: no model call."""
+        snapshot = build_snapshot(self.store.run_readonly, limit)
+        return {"scope": {"limit": snapshot["limit"], "invoice_count": snapshot["invoice_count"],
+                          "label": scope_label(snapshot["limit"])}, "tables": snapshot["tables"]}
+
     def run_request(self, request: str, limit: int | None, caller: Any) -> dict[str, Any]:
         """Node 3 on its own: fixed tables of the scope, charts chosen by the model, then the report."""
         started = self._clock()

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 
 from src.api.questions import QuestionService
-from src.api.report_data import TABLE_KEYS
+from src.api.report_data import TABLE_KEYS, scope_label
 from src.api.reports import ReportService, vn_number
 from src.pipeline.node2_questions import QUESTIONS
 from tests.api_fakes import HEADERS, FakeCaller, FakeStore, build
@@ -220,3 +221,38 @@ def test_foreign_words_in_a_report_are_flagged_without_hiding_it():
     assert out["language_check"] == {"foreign_words": ["城市"]}
     clean = service(SnapshotStore()).run_request(REQUEST, 2, replies(PLAN, REPORT))
     assert clean["language_check"] == {"foreign_words": []}
+
+
+def test_source_data_is_the_six_tables_of_the_scope_and_calls_no_model():
+    svc = service(SnapshotStore())
+    out = svc.source_data(10)
+    assert [t["key"] for t in out["tables"]] == list(TABLE_KEYS)
+    assert out["scope"]["limit"] == 10 and out["scope"]["label"] == scope_label(10)
+    assert out["scope"]["invoice_count"] == int(out["tables"][0]["rows"][0][0])
+    assert svc.source_data(None)["scope"] == {"limit": None, "invoice_count": out["scope"]["invoice_count"], "label": scope_label(None)}
+    for bad in (0, 51, True, "10"):
+        with pytest.raises(ValueError):
+            svc.source_data(bad)
+
+
+def test_source_data_route_needs_the_key_takes_a_scope_and_reports_an_unavailable_service():
+    class RecordingData:
+        def __init__(self) -> None:
+            self.limits = []
+
+        def source_data(self, limit):
+            self.limits.append(limit)
+            return {"scope": {"limit": limit, "invoice_count": 0, "label": ""}, "tables": []}
+
+    reports = RecordingData()
+    app, _, _ = build(reports=reports)
+    with TestClient(app) as client:
+        assert client.get("/api/report-data").status_code == 401
+        assert client.get("/api/report-data", headers=HEADERS).status_code == 200
+        assert client.get("/api/report-data?limit=25", headers=HEADERS).json()["scope"]["limit"] == 25
+        for bad in ("0", "51", "abc", "-1"):
+            assert client.get(f"/api/report-data?limit={bad}", headers=HEADERS).status_code == 422, bad
+    assert reports.limits == [None, 25]
+    app, _, _ = build(reports=None)
+    with TestClient(app) as client:
+        assert client.get("/api/report-data", headers=HEADERS).status_code == 503
