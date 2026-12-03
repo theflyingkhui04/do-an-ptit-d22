@@ -208,7 +208,58 @@ def test_wizard_uncalibrated_gpu_calibrate_action(tmp_path, monkeypatch, capsys)
 
 
 
+def _compatibility_report(monkeypatch, capsys, **fields):
+    """The rows (label, value) of the wizard's report; the preflight refuses the launch right after it."""
+    import re
+    from types import SimpleNamespace
 
+    from flexsds.cli import wizard
+    from flexsds.core.compatibility import CompatibilityReport, ServingBlockedError
+    from flexsds.core.hardware import HardwareInfo
+
+    report = CompatibilityReport(**{
+        'target_model': 'target', 'draft_model': 'draft', 'draft_method': 'eagle3', 'use_heterogeneous_vocab': False,
+        'target_vram_est_mb': 5315, 'draft_vram_est_mb': 1700, 'kv_cache_min_mb': 7424, 'runtime_overhead_mb': 1720,
+        'total_vram_needed_mb': 16159, 'free_vram_mb': 22016, 'oom_risk': False, 'is_compatible': True,
+        'method_label': 'EAGLE-3.1', 'method_family': 'Autoregressive feature drafting', 'method_supported': True,
+        'identified_method': 'eagle3_1',
+        'detection_evidence': '3H feature projection and configuration verified',
+        'vocabulary_status': 'Reduced 16000/152064 (native d2t verified; inherited base tokenizer verified)',
+        'warnings': ['VRAM is an estimate from checkpoint storage; not verified by preflight.'],
+        'recommendations': ["Use the checkpoint's native EAGLE d2t mapping."], **fields})
+
+    def refuse(**kwargs):
+        raise ServingBlockedError('Launch blocked: ' + '; '.join(report.blocking_reasons))
+
+    monkeypatch.setattr(wizard, 'evaluate_serving_preflight',
+                        lambda *a, **kw: SimpleNamespace(report=report, require_safe=refuse))
+    monkeypatch.setattr(wizard, 'prompt_choice', lambda question, choices, **kw: choices[0])
+    monkeypatch.setattr(wizard, 'prompt_positive_int', lambda question, value: value)
+    with pytest.raises(ServingBlockedError) as refused:
+        wizard.run_interactive_wizard(HardwareInfo('CPU', 'cpu', 0, 0, '', False))
+    box = wizard.strip_ansi(capsys.readouterr().out).split('Compatibility Report')[1]
+    return re.findall(r'^\W (\S.*?)\s+: (.*?)\s*\W$', box, re.MULTILINE), box, str(refused.value)
+
+
+def test_compatibility_report_shows_only_memory_method_and_vocabulary(monkeypatch, capsys):
+    rows, box, _ = _compatibility_report(monkeypatch, capsys)
+    assert [label for label, _ in rows] == ['VRAM Status', 'Serving limits', 'Weights', 'KV capacity',
+                                            'Runtime reserve', 'Speculation', 'Vocabulary']
+    assert dict(rows)['Speculation'] == 'EAGLE-3.1'
+    assert dict(rows)['Vocabulary'] == 'Reduced 16000/152064'
+    for hidden in ('Architecture', 'Runtime policy', 'Method support', 'Warning', 'Suggestion', 'Detection',
+                   'feature drafting', 'VRAM is an estimate', 'native EAGLE d2t mapping', '3H feature'):
+        assert hidden not in box, hidden
+
+
+def test_compatibility_report_of_a_refused_pair_is_short_and_the_reason_is_still_told(monkeypatch, capsys):
+    reason = 'Cannot verify draft metadata/checkpoint: missing config'
+    rows, _, refusal = _compatibility_report(
+        monkeypatch, capsys, total_vram_needed_mb=0, is_compatible=False, method_label='Unknown',
+        method_supported=False, vocabulary_status='Unknown', warnings=[reason], recommendations=[],
+        blocking_reasons=[reason], detection_evidence='')
+    assert rows == [('Speculation', 'Unknown'), ('Vocabulary', 'Unknown'), ('VRAM Status', 'Not evaluated')]
+    assert refusal == 'Launch blocked: ' + reason
 
 
 @pytest.mark.parametrize('mode', ['fast', 'full'])

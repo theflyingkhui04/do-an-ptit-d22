@@ -600,7 +600,8 @@ def run_interactive_wizard(hw_info: HardwareInfo) -> Dict[str, Any]:
         print(preflight.report.summary())
         report = preflight.report
 
-        # Compatibility Report Box (dynamically auto-resizes)
+        # Compatibility Report Box (dynamically auto-resizes): memory, method and vocabulary only. A refused
+        # pair is explained by require_safe below, an estimate over the budget by the prompt after it.
         status_color = "\033[32m" if not report.oom_risk else "\033[33m"
         status_text = ("OK" if not report.oom_risk else "OOM RISK") if report.total_vram_needed_mb else "Not evaluated"
         vram_detail = f"(~{report.total_vram_needed_mb/1024:.1f} GiB / {report.free_vram_mb/1024:.1f} GiB budget)"
@@ -613,26 +614,13 @@ def run_interactive_wizard(hw_info: HardwareInfo) -> Dict[str, Any]:
             ("KV capacity", f"{report.kv_cache_min_mb/1024:.2f} GiB", "\033[36m"),
             ("Runtime reserve", f"{report.runtime_overhead_mb/1024:.2f} GiB (estimated)", "\033[36m"),
             ("Speculation", report.method_label, "\033[36m"),
-            ("Architecture", report.method_family, "\033[36m"),
-            ("Runtime policy", report.runtime_policy, "\033[36m"),
-            ("Method support", "Supported" if report.method_supported else "Not supported yet / unverified", "\033[36m"),
             ("Vocabulary", vocab_text, "\033[32m"),
         ]
         if not report.total_vram_needed_mb:
             box_items = [("Speculation", report.method_label, "\033[33m"),
-                         ("Architecture", report.method_family, "\033[33m"),
-                         ("Method support", "Supported" if report.method_supported else "Not supported yet / unverified", "\033[33m"),
                          ("Vocabulary", report.vocabulary_status, "\033[33m"),
                          ("VRAM Status", "Not evaluated", "\033[33m")]
         import textwrap
-        for warn in report.warnings:
-            for i, line in enumerate(textwrap.wrap(warn, width=64)):
-                box_items.append(("Warning" if i == 0 else "", line, "\033[33m"))
-
-        for suggestion in report.recommendations:
-            for i, line in enumerate(textwrap.wrap(suggestion, width=64)):
-                box_items.append(("Suggestion" if i == 0 else "", line, "\033[36m"))
-        box_items.append(("Detection", report.detection_evidence, "\033[36m"))
         value_width = max(24, min(64, shutil.get_terminal_size((100, 24)).columns - 23))
         wrapped_items = []
         for label, value, color in box_items:

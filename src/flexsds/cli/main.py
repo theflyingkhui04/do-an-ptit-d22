@@ -648,8 +648,6 @@ def main(argv: Optional[list[str]] = None) -> int:
                     print("EAGLE version selection required: use --eagle-version 1 or --eagle-version 2")
                     return 2
                 print(preflight.report.summary())
-                for detail in preflight.report.warnings + preflight.report.recommendations:
-                    print(detail)
                 reasons = preflight.launch_reasons(args.allow_oom_risk)
                 if preflight.report.oom_risk:
                     print(f"VRAM warning at batch={args.max_num_seqs}, context={args.max_model_len}: "
