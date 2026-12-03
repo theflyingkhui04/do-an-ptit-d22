@@ -23,7 +23,7 @@ import {
   secondsSince,
   useNow,
 } from "@/components/ui";
-import { ApiError, type Api, type ChartSpec, type DataTable, type Endpoint, type ReportResult } from "@/lib/api";
+import { ApiError, type Api, type ChartSpec, type DataTable, type Endpoint, type ReportData, type ReportResult } from "@/lib/api";
 import { formatMoney, formatMs, formatNumber, formatSpeedup } from "@/lib/format";
 import { useI18n, type Dict } from "@/lib/i18n";
 
@@ -281,18 +281,74 @@ function Compare({ base, others, colors }: {
   );
 }
 
-function DataDrawer({ result, onClose }: { result?: ReportResult; onClose: () => void }) {
-  const { lang, t } = useI18n();
+function ScopePicker({ value, onChange }: { value: number | null; onChange: (limit: number | null) => void }) {
+  const { t } = useI18n();
+  const scopes: [number | null, string, string][] = [
+    [5, "5", t.scopeRecent(5)],
+    [10, "10", t.scopeRecent(10)],
+    [25, "25", t.scopeRecent(25)],
+    [null, t.scopeAll, t.scopeAllAria],
+  ];
   return (
-    <Drawer title={t.inputDataTitle} onClose={onClose}>
+    <div role="radiogroup" aria-label={t.scopeAria} className="inline-flex max-w-full flex-wrap rounded-full border border-line bg-sunken p-0.5">
+      {scopes.map(([limit, text, name]) => (
+        <button
+          key={text}
+          type="button"
+          role="radio"
+          aria-checked={value === limit}
+          aria-label={name}
+          onClick={() => onChange(limit)}
+          className={cx("rounded-full px-3 py-0.5 text-[13px]", value === limit ? "bg-surface font-semibold text-ink shadow-sm" : "text-ink-2")}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The tables a report of the chosen scope is written from, read from the database without any model call.
+function SourceDataDrawer({ api, limit, onLimit, onClose }: {
+  api: Api;
+  limit: number | null;
+  onLimit: (limit: number | null) => void;
+  onClose: () => void;
+}) {
+  const { lang, t } = useI18n();
+  const [answer, setAnswer] = useState<{ limit: number | null; data?: ReportData; error?: string } | null>(null);
+  useEffect(() => {
+    let current = true; // the answer of a scope no longer shown is dropped
+    api.reportData(limit).then(
+      (data) => current && setAnswer({ limit, data }),
+      (exc) => current && setAnswer({ limit, error: (exc as Error).message }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, limit]);
+  const shown = answer !== null && answer.limit === limit ? answer : null;
+  const data = shown?.data;
+  const count = data?.scope.invoice_count || null; // not loaded yet, or no invoice
+  const scope = limit === null ? t.sourceDataAll(count) : t.sourceDataRecent(Math.min(limit, count ?? limit));
+  return (
+    <Drawer title={t.sourceData} onClose={onClose}>
       <div className="grid gap-4">
-        {result?.tables.map((tbl) => (
-          <section key={tbl.key} className="grid gap-1.5">
+        <Notice>{t.sourceDataHint(scope)}</Notice>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-[13px] text-ink-3">{t.scopeLabel}</span>
+          <ScopePicker value={limit} onChange={onLimit} />
+        </div>
+        {shown?.error !== undefined && <Notice tone="bad">{t.sourceDataError} {shown.error}</Notice>}
+        {shown === null && <p role="status" className="flex items-center gap-2 text-ink-3"><Spinner />{t.sourceDataLoading}</p>}
+        {data && data.scope.invoice_count === 0 && <Notice>{t.emptyScopeNotice}</Notice>}
+        {data && data.scope.invoice_count > 0 && data.tables.map((tbl) => (
+          <section key={tbl.key} className="grid min-w-0 gap-1.5">
             <h3 className="flex flex-wrap items-baseline gap-2 text-[14px] font-semibold">
               {tbl.title}
               <span className="text-[12px] font-normal text-ink-3">{t.sqlRowsCount(formatNumber(tbl.rows.length, lang))}</span>
             </h3>
-            <ResultTable columns={tbl.columns} rows={tbl.rows} max={20} flag={quantityFlag(tbl, t.ocrSuspectQty)} />
+            <ResultTable columns={tbl.columns} rows={tbl.rows} flag={quantityFlag(tbl, t.ocrSuspectQty)} />
           </section>
         ))}
       </div>
@@ -318,13 +374,6 @@ export default function Node3Page({ api, endpoints, go, onBusy }: {
   const busy = round !== null && round.order.some((id) => !round.answers[id].result && !round.answers[id].error);
   useEffect(() => onBusy?.(busy), [busy, onBusy]); // the sidebar marks pages with running work
   const now = useNow(busy);
-
-  const scopes: [number | null, string, string][] = [
-    [5, "5", t.scopeRecent(5)],
-    [10, "10", t.scopeRecent(10)],
-    [25, "25", t.scopeRecent(25)],
-    [null, t.scopeAll, t.scopeAllAria],
-  ];
 
   const colors = endpointColors(endpoints);
   const byId = new Map(endpoints.map((e) => [e.endpoint_id, e]));
@@ -373,7 +422,7 @@ export default function Node3Page({ api, endpoints, go, onBusy }: {
 
   return (
     <>
-      <PageHead title={t.pageNode3} actions={<Button variant="ghost" icon={Database} onClick={() => setShowData(true)}>{t.inputDataBtn}</Button>} />
+      <PageHead title={t.pageNode3} actions={<Button variant="ghost" icon={Database} onClick={() => setShowData(true)}>{t.sourceData}</Button>} />
 
       <section aria-label={t.reportSectionAria} className="grid gap-3.5 rounded-xl border border-line bg-surface p-[18px]">
         <form
@@ -401,21 +450,7 @@ export default function Node3Page({ api, endpoints, go, onBusy }: {
           />
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-3 pb-2.5 pl-4">
             <span className="text-[13px] text-ink-3">{t.scopeLabel}</span>
-            <div role="radiogroup" aria-label={t.scopeAria} className="inline-flex max-w-full flex-wrap rounded-full border border-line bg-sunken p-0.5">
-              {scopes.map(([value, text, name]) => (
-                <button
-                  key={text}
-                  type="button"
-                  role="radio"
-                  aria-checked={limit === value}
-                  aria-label={name}
-                  onClick={() => setLimit(value)}
-                  className={cx("rounded-full px-3 py-0.5 text-[13px]", limit === value ? "bg-surface font-semibold text-ink shadow-sm" : "text-ink-2")}
-                >
-                  {text}
-                </button>
-              ))}
-            </div>
+            <ScopePicker value={limit} onChange={setLimit} />
             <span className="text-[13px] text-ink-3">{t.selectLlm}</span>
             <EndpointChips
               endpoints={endpoints}
@@ -525,7 +560,7 @@ export default function Node3Page({ api, endpoints, go, onBusy }: {
         </section>
       )}
 
-      {showData && <DataDrawer result={first} onClose={() => setShowData(false)} />}
+      {showData && <SourceDataDrawer api={api} limit={limit} onLimit={setLimit} onClose={() => setShowData(false)} />}
     </>
   );
 }

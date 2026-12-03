@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import Console from "@/components/Console";
-import { ApiError, type Api, type BenchRun, type DetectResult, type Endpoint, type Job, type QuestionResult, type ReportResult } from "@/lib/api";
+import { ApiError, createApi, type Api, type BenchRun, type DetectResult, type Endpoint, type Job, type QuestionResult, type ReportData, type ReportResult } from "@/lib/api";
 import { leafFields } from "@/lib/fields";
 
 import { BASE, CHAIN, ENDPOINTS, FAST, INVOICE, REPORT, doneJob, endpoint, fakeApi, jobEvents, jpegFile, question, speedRun } from "./fakes";
@@ -566,6 +566,64 @@ describe("node 3", () => {
     expect(screen.queryByText("biểu đồ cột")).toBeNull();
     expect(screen.queryByText("Số đều khớp")).toBeNull();
   });
+
+  const source = (limit: number | null, count = limit ?? 25): ReportData => ({
+    scope: { limit, invoice_count: count, label: "" },
+    tables: REPORT.tables.map((tbl) => (tbl.key === "kpis" ? { ...tbl, rows: [[count, 3912548, 391255, 3]] } : tbl)),
+  });
+  async function openSource(api: Api) {
+    open("node3", api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Số liệu gốc" }));
+    return { user, drawer: screen.getByRole("dialog", { name: "Số liệu gốc" }) };
+  }
+
+  it("shows the six source tables before any report, and follows the scope", async () => {
+    const reportData = vi.fn(async (limit: number | null) => source(limit));
+    const api = fakeApi({ reportData });
+    const { user, drawer } = await openSource(api);
+    expect(reportData).toHaveBeenCalledWith(10);
+    const titles = await within(drawer).findAllByRole("heading", { level: 3 });
+    expect(titles.map((h) => h.firstChild!.textContent)).toEqual(REPORT.tables.map((tbl) => tbl.title));
+    expect(drawer).toHaveTextContent("6 bảng số liệu lấy từ cơ sở dữ liệu theo phạm vi: 10 hóa đơn có ngày lập gần nhất.");
+    expect(drawer).toHaveTextContent("số nào trong báo cáo không có ở đây sẽ bị tô vàng");
+
+    await user.click(within(drawer).getByRole("radio", { name: "Tất cả hóa đơn" }));
+    expect(reportData).toHaveBeenLastCalledWith(null);
+    expect(await within(drawer).findByText(/theo phạm vi: tất cả 25 hóa đơn đã lưu/)).toBeInTheDocument();
+
+    await user.click(within(drawer).getByRole("button", { name: "Đóng" }));
+    expect(screen.getByRole("radio", { name: "Tất cả hóa đơn" })).toHaveAttribute("aria-checked", "true");
+    expect(api.report).not.toHaveBeenCalled();
+  });
+
+  it("drops the answer of a scope that is no longer shown", async () => {
+    const answers = new Map<number | null, (data: ReportData) => void>();
+    const reportData = vi.fn((limit: number | null) => new Promise<ReportData>((resolve) => {
+      answers.set(limit, resolve);
+    }));
+    const { user, drawer } = await openSource(fakeApi({ reportData }));
+    expect(within(drawer).getByText("Đang tải số liệu…")).toBeInTheDocument();
+    await user.click(within(drawer).getByRole("radio", { name: "25 hóa đơn gần nhất" }));
+    await act(async () => answers.get(25)!(source(25)));
+    await act(async () => answers.get(10)!(source(10)));
+    const [totals] = within(drawer).getAllByRole("table");
+    expect(within(totals).getAllByRole("cell")[0]).toHaveTextContent(/^25$/);
+    expect(within(drawer).queryByText("Đang tải số liệu…")).toBeNull();
+  });
+
+  it("says why there are no source numbers: a server error, or no invoice in the scope", async () => {
+    const reportData = vi.fn()
+      .mockRejectedValueOnce(new ApiError(503, "Chức năng báo cáo chưa sẵn sàng"))
+      .mockResolvedValue(source(10, 0));
+    const { user, drawer } = await openSource(fakeApi({ reportData }));
+    expect(await within(drawer).findByRole("alert")).toHaveTextContent("Không tải được số liệu: Chức năng báo cáo chưa sẵn sàng");
+    await user.click(within(drawer).getByRole("button", { name: "Đóng" }));
+    await user.click(screen.getByRole("button", { name: "Số liệu gốc" }));
+    const again = screen.getByRole("dialog", { name: "Số liệu gốc" });
+    expect(await within(again).findByText(/Chưa có hóa đơn trong phạm vi này/)).toBeInTheDocument();
+    expect(within(again).queryByRole("table")).toBeNull();
+  });
 });
 
 describe("benchmark page", () => {
@@ -776,6 +834,22 @@ describe("layout on every screen size", () => {
     open("result", fakeApi({ benches: vi.fn(async () => ({ runs: [speedRun()] })) }));
     const tabs = await screen.findByRole("tablist", { name: "Chỉ số hiệu năng" });
     expect(tabs).toHaveClass("grid", "grid-cols-2", "sm:flex");
+  });
+});
+
+describe("api client", () => {
+  it("asks for the source numbers of a scope, or of all saved invoices, with the demo key", async () => {
+    const fetched = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ scope: {}, tables: [] })));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      const api = createApi("https://api.example/", () => "good-key-123");
+      await api.reportData(10);
+      await api.reportData(null);
+      expect(fetched.mock.calls.map(([url]) => url)).toEqual(["https://api.example/api/report-data?limit=10", "https://api.example/api/report-data"]);
+      expect((fetched.mock.calls[0][1]!.headers as Headers).get("X-Demo-Key")).toBe("good-key-123");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

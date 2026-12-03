@@ -225,6 +225,12 @@ export interface ChartSpec {
   title: string;
 }
 
+// The tables a report of a scope would be written from (no model call).
+export interface ReportData {
+  scope: { limit: number | null; invoice_count: number; label: string };
+  tables: DataTable[];
+}
+
 export interface ReportResult {
   request: string;
   scope: { limit: number | null; invoice_count: number; label: string };
@@ -345,6 +351,7 @@ export interface Api {
   invoice(invoiceId: string): Promise<InvoiceDetail>;
   ask(question: string, endpointId: string): Promise<QuestionResult>;
   report(endpointId: string, request: string, limit: number | null): Promise<ReportResult>;
+  reportData(limit: number | null): Promise<ReportData>;
   startBench(config: BenchConfig): Promise<{ run_id: string }>;
   bench(runId: string): Promise<BenchRun>;
   benches(): Promise<{ runs: BenchRun[] }>;
@@ -431,6 +438,7 @@ export function createApi(baseUrl: string, getKey: () => string | null): Api {
     ask: (question, endpointId) => call("/api/questions", json("POST", { question, endpoint_id: endpointId })),
     report: (endpointId, request, limit) =>
       call("/api/reports", json("POST", { endpoint_id: endpointId, request, limit })),
+    reportData: (limit) => call<ReportData>(limit === null ? "/api/report-data" : `/api/report-data?limit=${limit}`),
     startBench: (config) => call("/api/bench", json("POST", config)),
     bench: (runId) => call<BenchRun>(`/api/bench/${id(runId)}`),
     benches: () => call("/api/bench"),

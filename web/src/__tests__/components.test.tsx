@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { BarChart, LineChart } from "@/components/charts";
-import { Trace } from "@/components/ui";
+import { ResultTable, Trace } from "@/components/ui";
 import { I18nProvider } from "@/lib/i18n";
 
 describe("charts and trace keep their labels readable", () => {
@@ -53,6 +53,13 @@ describe("charts and trace keep their labels readable", () => {
     const chart = screen.getByRole("img", { name: "Hệ số tăng tốc" });
     expect(within(chart).getByText("#1 0.93×")).toBeInTheDocument();
     expect(within(chart).getByText("Vanilla (1×)")).toBeInTheDocument();
+  });
+
+  it("keeps a date and a number of a result table on one line, and lets names wrap", () => {
+    render(<ResultTable columns={["issued_date", "seller_name", "tong_tien"]} rows={[["2020-08-28", "CONG TY TNHH A-B-C", 1268000]]} />);
+    expect(screen.getByRole("cell", { name: "2020-08-28" })).toHaveClass("whitespace-nowrap");
+    expect(screen.getByRole("cell", { name: "1.268.000" })).toHaveClass("whitespace-nowrap");
+    expect(screen.getByRole("cell", { name: "CONG TY TNHH A-B-C" })).not.toHaveClass("whitespace-nowrap");
   });
 
   it("leaves a very short step unlabeled inside the bar but keeps it in the legend", () => {

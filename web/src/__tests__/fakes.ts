@@ -243,6 +243,10 @@ export function fakeApi(overrides: Partial<Record<keyof Api, unknown>> = {}): Ap
     })),
     ask: vi.fn(async () => question()),
     report: vi.fn(async () => REPORT),
+    reportData: vi.fn(async (limit: number | null) => ({
+      scope: { limit, invoice_count: limit ?? 25, label: "" },
+      tables: REPORT.tables,
+    })),
     startBench: vi.fn(async () => ({ run_id: "bn_0123456789ab" })),
     bench: vi.fn(async () => speedRun()),
     benches: vi.fn(async () => ({ runs: [] })),

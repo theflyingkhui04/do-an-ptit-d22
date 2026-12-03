@@ -488,6 +488,9 @@ export function Tabs<T extends string>({ tabs, value, onChange, label }: {
   );
 }
 
+// a date breaks at its hyphens when the column is narrow: keep it, and numbers, on one line
+const oneLine = (cell: unknown) => typeof cell === "number" || (typeof cell === "string" && /^\d{4}-\d{2}-\d{2}/.test(cell));
+
 export function ResultTable({ columns, rows, max = 50, flag, differs }: {
   columns: string[];
   rows: unknown[][];
@@ -512,7 +515,7 @@ export function ResultTable({ columns, rows, max = 50, flag, differs }: {
             return (
               <tr key={i} data-diff={differs?.(i) || undefined} className={cx("border-t border-line", differs?.(i) && "bg-warn-tint")}>
                 {row.map((cell, j) => (
-                  <td key={j} className={cx("px-3 py-1.5", typeof cell === "number" && "text-right")}>{formatCell(cell, lang)}</td>
+                  <td key={j} className={cx("px-3 py-1.5", typeof cell === "number" && "text-right", oneLine(cell) && "whitespace-nowrap")}>{formatCell(cell, lang)}</td>
                 ))}
                 {flag && <td className="px-3 py-1.5">{note && <Pill tone="warn">{note}</Pill>}</td>}
               </tr>
