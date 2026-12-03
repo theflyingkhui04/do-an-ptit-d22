@@ -8,7 +8,7 @@ import Console from "@/components/Console";
 import { ApiError, createApi, type Api, type BenchRun, type DetectResult, type Endpoint, type Job, type QuestionResult, type ReportData, type ReportResult } from "@/lib/api";
 import { leafFields } from "@/lib/fields";
 
-import { BASE, CHAIN, ENDPOINTS, FAST, INVOICE, REPORT, doneJob, endpoint, fakeApi, jobEvents, jpegFile, question, speedRun } from "./fakes";
+import { BASE, CHAIN, ENDPOINTS, FAST, INVOICE, REPORT, doneJob, endpoint, fakeApi, jobEvents, jpegFile, question, run, speedRun } from "./fakes";
 
 function open(page: string, api: Api) {
   window.sessionStorage.setItem("ptit-demo-key", "good-key-123");
@@ -490,7 +490,73 @@ describe("node 1", () => {
     await runNode1(vi.fn().mockResolvedValue(dup));
     expect(await screen.findByText(/Hóa đơn này đã có trong cơ sở dữ liệu nên không lưu thêm/)).toBeInTheDocument();
     expect(screen.queryByText(/Đã lưu hóa đơn từ/)).toBeNull();
-    expect(screen.getByRole("tab", { name: "Hóa đơn trích xuất" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).toBeNull();
+  });
+
+  it("shows each endpoint's JSON in the main panel, as the third view beside the field lists", async () => {
+    const other = { ...INVOICE, document_type: "vat_invoice" };
+    const { user } = await runNode1(vi.fn().mockResolvedValue(doneJob({
+      runs: { [FAST]: run(FAST, "adaptive"), [BASE]: run(BASE, "vanilla", { payload: other }) },
+    })));
+    const views = await screen.findByRole("group", { name: "Chế độ hiển thị trường" });
+    expect(within(views).getAllByRole("button").map((b) => b.textContent)).toEqual(
+      ["Trường chính", `Tất cả (${leafFields(INVOICE).length})`, "JSON"]);
+    const json = within(views).getByRole("button", { name: "JSON" });
+    expect(json).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(json);
+    expect(json).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("table", { name: "Bảng kết quả trích xuất" })).toBeNull();
+    const shown = (name: string) => screen.getByRole("article", { name: `JSON của ${name}` });
+    expect(JSON.parse(within(shown("adaptive")).getByText(/document_type/).textContent!)).toEqual(INVOICE);
+    expect(JSON.parse(within(shown("vanilla")).getByText(/document_type/).textContent!)).toEqual(other);
+    expect(shown("adaptive")).toHaveTextContent("(đã lưu)");
+    expect(shown("vanilla")).not.toHaveTextContent("(đã lưu)");
+    expect(screen.getByTestId(`conclusion-${FAST}`)).toBeInTheDocument();
+
+    await user.click(within(shown("vanilla")).getByRole("button", { name: "Sao chép JSON của vanilla" }));
+    expect(await navigator.clipboard.readText()).toBe(JSON.stringify(other, null, 2));
+
+    await user.click(within(views).getByRole("button", { name: "Trường chính" }));
+    expect(screen.getByRole("table", { name: "Bảng kết quả trích xuất" })).toBeInTheDocument();
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  it("says in the JSON view which endpoint gave no JSON", async () => {
+    const { user } = await runNode1(vi.fn().mockResolvedValue(doneJob({
+      runs: { [FAST]: run(FAST, "adaptive"), [BASE]: run(BASE, "vanilla", { valid: false, payload: null, error: "HTTP 500" }) },
+    })));
+    await user.click(await screen.findByRole("button", { name: "JSON" }));
+    const failed = screen.getByRole("article", { name: "JSON của vanilla" });
+    expect(failed).toHaveTextContent("Không có kết quả");
+    expect(within(failed).queryByRole("button")).toBeNull();
+  });
+
+  it("starts a new run from the field table, also after the JSON view", async () => {
+    const { user } = await runNode1(vi.fn().mockResolvedValue(doneJob()));
+    await user.click(await screen.findByRole("button", { name: "JSON" }));
+    expect(screen.getByRole("article", { name: "JSON của adaptive" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Bắt đầu" }));
+    expect(await screen.findByRole("table", { name: "Bảng kết quả trích xuất" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "JSON" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  it("drops the old invoice panel and keeps its checks below the comparison", async () => {
+    await runNode1(vi.fn().mockResolvedValue(doneJob({
+      grounding: { checked_fields: 5, grounded_fields: 4, ungrounded_fields: ["seller.name"] },
+    })));
+    expect(await screen.findByText(/1 trường không xuất hiện trong văn bản OCR: seller\.name/)).toBeInTheDocument();
+    expect(screen.getByText("Đối soát mặt hàng:").parentElement).toHaveTextContent("Lệch tổng tiền");
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByLabelText("Chi tiết hóa đơn")).toBeNull();
+  });
+
+  it("says nothing about the item totals when they could not be checked", async () => {
+    await runNode1(vi.fn().mockResolvedValue(doneJob({ item_check: { lines: [null], invoice_sum: null } })));
+    await screen.findByText(/Đã lưu hóa đơn từ/);
+    expect(screen.queryByText("Đối soát mặt hàng:")).toBeNull();
   });
 
   it("flags silent endpoints without showing informal 'Sống' status", async () => {
@@ -828,6 +894,16 @@ describe("layout on every screen size", () => {
     const page = document.querySelector("main > div:not([hidden])")!;
     expect(page).toHaveClass("grid", "gap-5");
     expect(page.querySelector("h1")).not.toBeNull();
+  });
+
+  it("gives the three field views of Node 1 the whole row on phones, so their names stay on one line", async () => {
+    open("node1", fakeApi());
+    const user = userEvent.setup();
+    await user.upload(await screen.findByLabelText("Ảnh hóa đơn"), jpegFile());
+    await user.click(screen.getByRole("button", { name: "Bắt đầu" }));
+    const views = await screen.findByRole("group", { name: "Chế độ hiển thị trường" });
+    expect(views).toHaveClass("max-sm:w-full");
+    for (const button of within(views).getAllByRole("button")) expect(button).toHaveClass("whitespace-nowrap");
   });
 
   it("shows the benchmark metric tabs two by two on phones", async () => {

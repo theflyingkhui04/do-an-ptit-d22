@@ -9,6 +9,7 @@ import type { PageId } from "@/components/Console";
 import {
   Button,
   CodeBlock,
+  CopyButton,
   Dot,
   EndpointChips,
   NeedEndpoint,
@@ -18,7 +19,6 @@ import {
   Pill,
   ReferencePicker,
   Spinner,
-  Tabs,
   cx,
   defaultTarget,
   endpointColors,
@@ -30,6 +30,7 @@ import {
   type Api,
   type Endpoint,
   type InvoiceDetail as Detail,
+  type InvoicePayload,
   type InvoiceRow,
   type Job,
   type JobEvent,
@@ -94,6 +95,33 @@ function RunHead({ id, name, color, report, state, onLog }: {
       )}
       {report && !report.valid && <p className="line-clamp-3 text-[12.5px] text-bad" title={report.error ?? undefined}>{report.error}</p>}
     </div>
+  );
+}
+
+// One endpoint's extraction as JSON.
+function JsonCard({ name, color, payload, failed, stored }: {
+  name: string;
+  color: string;
+  payload?: InvoicePayload | null;
+  failed: boolean;
+  stored: boolean;
+}) {
+  const { t } = useI18n();
+  const text = payload ? JSON.stringify(payload, null, 2) : null;
+  return (
+    <article aria-label={t.jsonOf(name)} className="grid min-w-0 content-start overflow-hidden rounded-xl border border-line">
+      <header className="flex min-h-[42px] items-center gap-2 border-b border-line bg-sunken px-3.5 py-2">
+        <Dot color={color} />
+        <b className="truncate">{name}</b>
+        {stored && <span className="whitespace-nowrap text-[13px] text-ink-3">{t.savedMark}</span>}
+        {text && <span className="ml-auto flex"><CopyButton text={text} label={t.copyJsonOf(name)} caption={t.copy} /></span>}
+      </header>
+      {text ? (
+        <pre tabIndex={0} className="max-h-[calc(62vh/var(--z,1))] overflow-auto whitespace-pre px-3.5 py-3 font-mono text-[13px] leading-relaxed">{text}</pre>
+      ) : (
+        <p className={cx("px-3.5 py-3 text-ink-3", failed && "italic")}>{failed ? t.noResultCell : "—"}</p>
+      )}
+    </article>
   );
 }
 
@@ -235,8 +263,7 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
   const [busy, setBusy] = useState(false);
   useEffect(() => onBusy?.(busy), [busy, onBusy]); // the sidebar marks pages with running work
   const [dragging, setDragging] = useState(false);
-  const [view, setView] = useState<"key" | "all">("key");
-  const [tab, setTab] = useState<"info" | "json">("info");
+  const [view, setView] = useState<"key" | "all" | "json">("key");
   const [refresh, setRefresh] = useState(0);
   const [logPart, setLogPart] = useState<string | null>(null);
   const [webLines, setWebLines] = useState<JobEvent[]>([]);
@@ -297,7 +324,7 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
     setRefChoice(null);
     setWebLines([]);
     setLostSince(null);
-    setTab("info");
+    setView((current) => (current === "json" ? "key" : current)); // the live state of a run is in the table
     let jobId: string;
     try {
       ({ job_id: jobId } = await api.upload(file, selected));
@@ -383,6 +410,7 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
   const allPaths: string[] = [];
   for (const c of columns) for (const path of fields[c.endpoint_id]?.keys() ?? []) if (!allPaths.includes(path)) allPaths.push(path);
   const showAll = view === "all" && allPaths.length > 0;
+  const showJson = view === "json" && allPaths.length > 0;
   const keyFieldLabels = KEY_FIELDS_BY_LANG[lang];
   const paths = showAll ? allPaths : Object.keys(keyFieldLabels);
   const refFields = referenceId ? fields[referenceId] : undefined;
@@ -422,8 +450,9 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
     }
   }
   const stored = result?.stored_endpoint ? runs[result.stored_endpoint] : undefined;
-  // The image already gave an invoice (an earlier upload or the sample set): nothing new was saved.
-  const invoiceTab = result?.already_saved ? t.extractedInvoiceTab : t.storedInvoiceTab;
+  const ungrounded = result?.grounding?.ungrounded_fields ?? [];
+  const itemSum = result?.item_check?.invoice_sum; // null: the totals could not be checked
+  const hasItemSum = typeof itemSum === "boolean";
 
   const firstAt = (match: (line: JobEvent) => boolean) => events.find(match)?.t;
   const failedAt = job?.status === "failed" ? (job.error ?? "").split(":")[0] : null;
@@ -580,12 +609,13 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
                   </li>
                 ))}
               </ol>
-              <div className="ml-auto flex flex-wrap items-center gap-2.5">
+              <div className="ml-auto flex flex-wrap items-center gap-2.5 max-sm:w-full">
                 {allPaths.length > 0 && (
-                  <div role="group" aria-label={t.viewModeAria} className="inline-flex overflow-hidden rounded-lg border border-line text-[13px]">
-                    {([["key", t.keyFieldsBtn], ["all", t.allFieldsBtn(allPaths.length)]] as const).map(([value, label]) => (
+                  <div role="group" aria-label={t.viewModeAria} className="inline-flex overflow-hidden rounded-lg border border-line text-[13px] max-sm:flex max-sm:w-full max-sm:text-[12.5px]">
+                    {([["key", t.keyFieldsBtn], ["all", t.allFieldsBtn(allPaths.length)], ["json", t.jsonBtn]] as const).map(([value, label]) => (
                       <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
-                        className={cx("px-2.5 py-1", view === value ? "bg-ink font-semibold text-surface" : "hover:bg-sunken")}>
+                        className={cx("whitespace-nowrap px-2.5 py-1 max-sm:flex-auto max-sm:px-1.5 max-[340px]:whitespace-normal",
+                          view === value ? "bg-ink font-semibold text-surface" : "hover:bg-sunken")}>
                         {label}
                       </button>
                     ))}
@@ -616,95 +646,104 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
             )}
             {job.status === "interrupted" && <div className="px-[18px] pt-3"><Notice tone="warn">{t.interruptedNotice}</Notice></div>}
 
-            <div className="overflow-x-auto">
-              <table aria-label={t.comparisonTableAria} className="w-full min-w-[620px] border-collapse text-left text-[14px]">
-                <thead>
-                  <tr className="border-b border-line">
-                    <th scope="col" className="w-[170px] px-[18px] pb-2.5 pt-3.5 align-top text-[13px] font-medium text-ink-3">{t.fieldCol}</th>
-                    {columns.map((c) => (
-                      <th key={c.endpoint_id} scope="col" className="px-3.5 pb-2.5 pt-3.5 align-top">
-                        <RunHead
-                          id={c.endpoint_id}
-                          name={c.name}
-                          color={colors[c.endpoint_id] ?? "var(--ink-2)"}
-                          report={runs[c.endpoint_id]}
-                          state={states[c.endpoint_id]}
-                          onLog={() => setLogPart(c.endpoint_id)}
-                        />
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {paths.map((path, index) => {
-                    const { group, label } = describeField(path, lang);
-                    const newGroup = showAll && (index === 0 || describeField(paths[index - 1], lang).group !== group);
-                    return [
-                      newGroup && (
-                        <tr key={`g-${group}`} className="border-t border-line bg-sunken">
-                          <th scope="colgroup" colSpan={columns.length + 1} className="px-[18px] py-1.5 text-[12.5px] font-bold">{group}</th>
-                        </tr>
-                      ),
-                      <tr key={path} className="border-t border-line first:border-t-0">
-                        <th scope="row" className="whitespace-nowrap px-[18px] py-2.5 align-top font-medium text-ink-2">{showAll ? label : keyFieldLabels[path]}</th>
-                        {columns.map((c) => {
-                          const mine = fields[c.endpoint_id];
-                          if (!mine) {
-                            const failed = runs[c.endpoint_id] && !runs[c.endpoint_id].valid;
-                            return <td key={c.endpoint_id} className={cx("px-3.5 py-2.5 align-top", failed ? "italic text-ink-3" : "text-ink-3")}>{failed ? t.noResultCell : "—"}</td>;
-                          }
-                          const value = mine.get(path);
-                          const differs = c.endpoint_id !== referenceId && refFields !== undefined && !sameValue(value, refFields.get(path));
-                          return (
-                            <td key={c.endpoint_id} title={differs ? t.diffTooltip : undefined}
-                              className={cx("break-words px-3.5 py-2.5 align-top", differs && "bg-warn-tint font-semibold text-warn")}>
-                              {isEmptyValue(value) ? <span className="italic text-ink-3">{t.emptyValue}</span> : fieldText(value, lang)}
-                            </td>
-                          );
-                        })}
-                      </tr>,
-                    ];
-                  })}
-                  {allPaths.length > 0 && (
-                    <tr className="border-t border-line">
-                      <td />
-                      <td colSpan={columns.length} className="px-3.5 py-3">
-                        {showAll ? (
-                          <Button variant="ghost" onClick={() => setView("key")}>{t.collapseFields}</Button>
-                        ) : (
-                          <Button variant="ghost" onClick={() => setView("all")}>{t.expandFields(allPaths.length)}</Button>
-                        )}
-                      </td>
+            {showJson ? (
+              <div className="grid gap-3.5 px-[18px] py-3.5 [grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))]">
+                {columns.map((c) => (
+                  <JsonCard
+                    key={c.endpoint_id}
+                    name={c.name}
+                    color={colors[c.endpoint_id] ?? "var(--ink-2)"}
+                    payload={runs[c.endpoint_id]?.payload}
+                    failed={runs[c.endpoint_id]?.valid === false}
+                    stored={result?.stored_endpoint === c.endpoint_id}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table aria-label={t.comparisonTableAria} className="w-full min-w-[620px] border-collapse text-left text-[14px]">
+                  <thead>
+                    <tr className="border-b border-line">
+                      <th scope="col" className="w-[170px] px-[18px] pb-2.5 pt-3.5 align-top text-[13px] font-medium text-ink-3">{t.fieldCol}</th>
+                      {columns.map((c) => (
+                        <th key={c.endpoint_id} scope="col" className="px-3.5 pb-2.5 pt-3.5 align-top">
+                          <RunHead
+                            id={c.endpoint_id}
+                            name={c.name}
+                            color={colors[c.endpoint_id] ?? "var(--ink-2)"}
+                            report={runs[c.endpoint_id]}
+                            state={states[c.endpoint_id]}
+                            onLog={() => setLogPart(c.endpoint_id)}
+                          />
+                        </th>
+                      ))}
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {paths.map((path, index) => {
+                      const { group, label } = describeField(path, lang);
+                      const newGroup = showAll && (index === 0 || describeField(paths[index - 1], lang).group !== group);
+                      return [
+                        newGroup && (
+                          <tr key={`g-${group}`} className="border-t border-line bg-sunken">
+                            <th scope="colgroup" colSpan={columns.length + 1} className="px-[18px] py-1.5 text-[12.5px] font-bold">{group}</th>
+                          </tr>
+                        ),
+                        <tr key={path} className="border-t border-line first:border-t-0">
+                          <th scope="row" className="whitespace-nowrap px-[18px] py-2.5 align-top font-medium text-ink-2">{showAll ? label : keyFieldLabels[path]}</th>
+                          {columns.map((c) => {
+                            const mine = fields[c.endpoint_id];
+                            if (!mine) {
+                              const failed = runs[c.endpoint_id] && !runs[c.endpoint_id].valid;
+                              return <td key={c.endpoint_id} className={cx("px-3.5 py-2.5 align-top", failed ? "italic text-ink-3" : "text-ink-3")}>{failed ? t.noResultCell : "—"}</td>;
+                            }
+                            const value = mine.get(path);
+                            const differs = c.endpoint_id !== referenceId && refFields !== undefined && !sameValue(value, refFields.get(path));
+                            return (
+                              <td key={c.endpoint_id} title={differs ? t.diffTooltip : undefined}
+                                className={cx("break-words px-3.5 py-2.5 align-top", differs && "bg-warn-tint font-semibold text-warn")}>
+                                {isEmptyValue(value) ? <span className="italic text-ink-3">{t.emptyValue}</span> : fieldText(value, lang)}
+                              </td>
+                            );
+                          })}
+                        </tr>,
+                      ];
+                    })}
+                    {allPaths.length > 0 && (
+                      <tr className="border-t border-line">
+                        <td />
+                        <td colSpan={columns.length} className="px-3.5 py-3">
+                          {showAll ? (
+                            <Button variant="ghost" onClick={() => setView("key")}>{t.collapseFields}</Button>
+                          ) : (
+                            <Button variant="ghost" onClick={() => setView("all")}>{t.expandFields(allPaths.length)}</Button>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
-            {(comparisons.length > 0 || stored || result?.already_saved) && (
+            {(comparisons.length > 0 || stored || result?.already_saved || hasItemSum || ungrounded.length > 0) && (
               <div className="grid gap-4 rounded-b-2xl border-t border-line bg-sunken px-[18px] py-4">
                 {referenceId && comparisons.map((cmp) => (
                   <Conclusion key={cmp.endpointId} cmp={cmp} refName={nameOf(referenceId)} />
                 ))}
-                {stored && (
-                  <p className="text-[13px] text-ink-2">
-                    {t.storedFrom} <b className="text-ink">{stored.name}</b>.
-                  </p>
+                {(stored || hasItemSum) && (
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-ink-2">
+                    {stored && <p>{t.storedFrom} <b className="text-ink">{stored.name}</b>.</p>}
+                    {hasItemSum && (
+                      <p className="flex flex-wrap items-center gap-2">
+                        <span>{t.itemCheckLabel}</span>
+                        <Pill tone={itemSum ? "good" : "warn"}>{itemSum ? t.invSumMatch : t.invSumMismatch}</Pill>
+                      </p>
+                    )}
+                  </div>
                 )}
                 {result?.already_saved && <Notice tone="warn">{t.alreadySaved}</Notice>}
-              </div>
-            )}
-
-            {result?.invoice && (
-              <div className="grid gap-4 border-t border-line px-[18px] py-4">
-                <Tabs label={invoiceTab} value={tab} onChange={setTab} tabs={[["info", invoiceTab], ["json", t.jsonTab]]} />
-                {tab === "info" && <InvoiceDetail invoice={result.invoice} itemLines={result.item_check?.lines} invoiceSum={result.item_check?.invoice_sum} />}
-                {tab === "json" && <CodeBlock label={t.invoiceJsonLabel}>{JSON.stringify(result.invoice, null, 2)}</CodeBlock>}
-                {result.grounding && result.grounding.ungrounded_fields.length > 0 && (
-                  <Notice tone="warn">
-                    {t.ungroundedFieldsWarn(result.grounding.ungrounded_fields.length, result.grounding.ungrounded_fields.join(", "))}
-                  </Notice>
-                )}
+                {ungrounded.length > 0 && <Notice tone="warn">{t.ungroundedFieldsWarn(ungrounded.length, ungrounded.join(", "))}</Notice>}
               </div>
             )}
           </>

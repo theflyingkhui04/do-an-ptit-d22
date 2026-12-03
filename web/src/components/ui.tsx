@@ -161,7 +161,8 @@ export function Button({ variant = "primary", icon: Icon, loading = false, child
   );
 }
 
-export function CopyButton({ text, label }: { text: string; label: string }) {
+// An icon alone, or with the word beside it when there is room (caption).
+export function CopyButton({ text, label, caption }: { text: string; label: string; caption?: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -182,9 +183,12 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
           setCopied(false);
         }
       }}
-      className="grid size-6 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-sunken hover:text-ink"
+      className={cx("shrink-0 rounded-md", caption
+        ? "inline-flex items-center gap-1.5 border border-line bg-surface px-2.5 py-0.5 text-[12.5px] hover:bg-sunken"
+        : "grid size-6 place-items-center text-ink-3 hover:bg-sunken hover:text-ink")}
     >
       {copied ? <Check aria-hidden className="size-3.5 text-good" /> : <Copy aria-hidden className="size-3.5" />}
+      {caption && (copied ? t.copied : caption)}
     </button>
   );
 }
@@ -459,33 +463,6 @@ export function defaultTarget(endpoints: Endpoint[], limit = 2): string[] {
   const live = endpoints.filter((e) => e.status === "ok");
   const pool = live.length > 0 ? live : endpoints.filter((e) => e.status !== "down");
   return pool.slice(0, limit).map((e) => e.endpoint_id);
-}
-
-export function Tabs<T extends string>({ tabs, value, onChange, label }: {
-  tabs: [T, string][];
-  value: T;
-  onChange: (value: T) => void;
-  label: string;
-}) {
-  return (
-    <div role="tablist" aria-label={label} className="flex flex-wrap gap-1 border-b border-line">
-      {tabs.map(([id, text]) => (
-        <button
-          key={id}
-          type="button"
-          role="tab"
-          aria-selected={value === id}
-          onClick={() => onChange(id)}
-          className={cx(
-            "-mb-px border-b-2 px-3 py-2 text-[13.5px]",
-            value === id ? "border-ink font-semibold text-ink" : "border-transparent text-ink-3 hover:text-ink",
-          )}
-        >
-          {text}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 // a date breaks at its hyphens when the column is narrow: keep it, and numbers, on one line
