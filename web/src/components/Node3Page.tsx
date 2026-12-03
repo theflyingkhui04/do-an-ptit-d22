@@ -5,6 +5,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { BarChart } from "@/components/charts";
 import type { PageId } from "@/components/Console";
+import { Speed, Summary, Verdict } from "@/components/Summary";
 import {
   Button,
   Dot,
@@ -24,7 +25,7 @@ import {
   useNow,
 } from "@/components/ui";
 import { ApiError, type Api, type ChartSpec, type DataTable, type Endpoint, type ReportData, type ReportResult } from "@/lib/api";
-import { formatMoney, formatMs, formatNumber, formatSpeedup } from "@/lib/format";
+import { formatMoney, formatMs, formatNumber } from "@/lib/format";
 import { useI18n, type Dict } from "@/lib/i18n";
 
 const MONEY = /tien|thue|amount|total|trung_binh/i;
@@ -226,57 +227,33 @@ function Compare({ base, others, colors }: {
   others: { endpoint: Endpoint; result: ReportResult }[];
   colors: Record<string, string>;
 }) {
-  const { lang, t } = useI18n();
-  const b = base.result;
-  const baseCharts = drawn(b);
+  const { t } = useI18n();
+  const baseCharts = new Set(drawn(base.result).map((c) => c.table));
+  const side = (endpoint: Endpoint, r: ReportResult) => ({ name: endpoint.name, color: colors[endpoint.endpoint_id], tpotMs: r.report.metrics?.tpot_ms });
   return (
-    <div className="grid gap-2 border-t border-line pt-4">
-      <h3 className="text-[14px] font-bold">{t.compareTableTitle(base.endpoint.name)}</h3>
-      <div className="overflow-x-auto rounded-lg border border-line">
-        <table role="table" aria-label={t.compareTableTitle(base.endpoint.name)} className="w-full text-left text-[13.5px] [&_td]:[overflow-wrap:anywhere] max-sm:block">
-          <thead className="bg-sunken text-[12px] text-ink-3 max-sm:hidden">
-            <tr>{[t.colEndpoint, t.colCharts, t.colReport, t.colSpeed].map((h) => <th key={h} className="px-3.5 py-1.5 font-medium">{h}</th>)}</tr>
-          </thead>
-          <tbody className="max-sm:block">
-            {others.map(({ endpoint, result: r }) => {
-              const mine = drawn(r);
-              const baseKeys = new Set(baseCharts.map((c) => c.table));
-              const myKeys = new Set(mine.map((c) => c.table));
-              const shared = mine.filter((c) => baseKeys.has(c.table)).length;
-              const added = mine.filter((c) => !baseKeys.has(c.table));
-              const dropped = baseCharts.filter((c) => !myKeys.has(c.table));
-              const sameCharts = added.length === 0 && dropped.length === 0;
-              const ungrounded = r.number_check.ungrounded.length;
-              const mineTpot = r.report.metrics?.tpot_ms;
-              const baseTpot = b.report.metrics?.tpot_ms;
-              const speed = mineTpot && baseTpot ? baseTpot / mineTpot : null;
-              return (
-                <tr key={endpoint.endpoint_id} role="row" className="border-t border-line align-top max-sm:grid max-sm:gap-0.5 max-sm:py-1.5">
-                  <td data-label={t.colEndpoint} className="px-3.5 py-2.5 max-sm:block max-sm:py-1 max-sm:before:block max-sm:before:text-[11.5px] max-sm:before:text-ink-3 max-sm:before:content-[attr(data-label)]"><span className="flex items-center gap-2 font-bold"><Dot color={colors[endpoint.endpoint_id]} />{endpoint.name}</span></td>
-                  <td data-label={t.colCharts} className="px-3.5 py-2.5 max-sm:block max-sm:py-1 max-sm:before:block max-sm:before:text-[11.5px] max-sm:before:text-ink-3 max-sm:before:content-[attr(data-label)]">
-                    {sameCharts
-                      ? <><b className="text-good">{t.matchesRef}</b><small className="block text-[12.5px] text-ink-3">{t.chartsMatchDetail(mine.length)}</small></>
-                      : <><b className="text-warn">{t.differsRef}</b><small className="block text-[12.5px] text-ink-3">{t.chartsDiffDetail(shared, Math.max(mine.length, baseCharts.length))}</small></>}
-                  </td>
-                  <td data-label={t.colReport} className="px-3.5 py-2.5 max-sm:block max-sm:py-1 max-sm:before:block max-sm:before:text-[11.5px] max-sm:before:text-ink-3 max-sm:before:content-[attr(data-label)]">
-                    {ungrounded === 0
-                      ? <><b className="text-good">{t.verifiedNumbers}</b><small className="block text-[12.5px] text-ink-3">{r.number_check.numbers}/{r.number_check.numbers}</small></>
-                      : <><b className="text-warn">{t.unverifiedNumbers(ungrounded)}</b><small className="block text-[12.5px] text-ink-3">{r.number_check.numbers - ungrounded}/{r.number_check.numbers}</small></>}
-                  </td>
-                  <td data-label={t.colSpeed} className="px-3.5 py-2.5 max-sm:block max-sm:py-1 max-sm:before:block max-sm:before:text-[11.5px] max-sm:before:text-ink-3 max-sm:before:content-[attr(data-label)]">
-                    {speed === null ? <span className="text-ink-3">{t.insufficientMetrics}</span> : (
-                      <>
-                        <b className={speed >= 1 ? "text-good" : "text-bad"}>{speed >= 1 ? t.fasterBy(formatSpeedup(speed, lang)) : t.slowerBy(formatSpeedup(1 / speed, lang))}</b>
-                        <small className="block text-[12.5px] text-ink-3">{t.totalTimeCompare(formatMs(totalMs(r), lang), formatMs(totalMs(b), lang))}</small>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+    <div className="border-t border-line pt-4">
+      <Summary
+        refName={base.endpoint.name}
+        columns={[t.colCharts, t.colReport, t.colSpeed]}
+        rows={others.map(({ endpoint, result: r }) => {
+          const mine = new Set(drawn(r).map((c) => c.table));
+          const shared = [...mine].filter((table) => baseCharts.has(table)).length;
+          const total = Math.max(mine.size, baseCharts.size);
+          const checked = r.number_check.numbers - r.number_check.ungrounded.length;
+          return {
+            id: endpoint.endpoint_id,
+            name: endpoint.name,
+            color: colors[endpoint.endpoint_id],
+            cells: [
+              <Verdict key="charts" ok={shared === mine.size && shared === baseCharts.size}>{t.chartsShared(shared, total)}</Verdict>,
+              r.report.status === "ok"
+                ? <Verdict key="report" ok={checked === r.number_check.numbers}>{t.numbersChecked(checked, r.number_check.numbers)}</Verdict>
+                : <Verdict key="report" ok={false}>{t.statusGenFailed}</Verdict>,
+              <Speed key="speed" mine={side(endpoint, r)} base={side(base.endpoint, base.result)} />,
+            ],
+          };
+        })}
+      />
     </div>
   );
 }
@@ -315,7 +292,7 @@ function SourceDataDrawer({ api, limit, onLimit, onClose }: {
   onLimit: (limit: number | null) => void;
   onClose: () => void;
 }) {
-  const { lang, t } = useI18n();
+  const { t } = useI18n();
   const [answer, setAnswer] = useState<{ limit: number | null; data?: ReportData; error?: string } | null>(null);
   useEffect(() => {
     let current = true; // the answer of a scope no longer shown is dropped
@@ -329,12 +306,9 @@ function SourceDataDrawer({ api, limit, onLimit, onClose }: {
   }, [api, limit]);
   const shown = answer !== null && answer.limit === limit ? answer : null;
   const data = shown?.data;
-  const count = data?.scope.invoice_count || null; // not loaded yet, or no invoice
-  const scope = limit === null ? t.sourceDataAll(count) : t.sourceDataRecent(Math.min(limit, count ?? limit));
   return (
     <Drawer title={t.sourceData} onClose={onClose}>
       <div className="grid gap-4">
-        <Notice>{t.sourceDataHint(scope)}</Notice>
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-[13px] text-ink-3">{t.scopeLabel}</span>
           <ScopePicker value={limit} onChange={onLimit} />
@@ -344,10 +318,7 @@ function SourceDataDrawer({ api, limit, onLimit, onClose }: {
         {data && data.scope.invoice_count === 0 && <Notice>{t.emptyScopeNotice}</Notice>}
         {data && data.scope.invoice_count > 0 && data.tables.map((tbl) => (
           <section key={tbl.key} className="grid min-w-0 gap-1.5">
-            <h3 className="flex flex-wrap items-baseline gap-2 text-[14px] font-semibold">
-              {tbl.title}
-              <span className="text-[12px] font-normal text-ink-3">{t.sqlRowsCount(formatNumber(tbl.rows.length, lang))}</span>
-            </h3>
+            <h3 className="text-[14px] font-semibold">{tbl.title}</h3>
             <ResultTable columns={tbl.columns} rows={tbl.rows} flag={quantityFlag(tbl, t.ocrSuspectQty)} />
           </section>
         ))}

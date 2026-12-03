@@ -4,6 +4,7 @@ import { ChevronRight, DatabaseZap, Play, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { PageId } from "@/components/Console";
+import { Speed, Summary, Verdict } from "@/components/Summary";
 import {
   Button,
   Dot,
@@ -23,7 +24,7 @@ import {
   useNow,
 } from "@/components/ui";
 import { ApiError, type Api, type Endpoint, type QuestionResult } from "@/lib/api";
-import { formatMs, formatNumber, formatSpeedup } from "@/lib/format";
+import { formatMs, formatNumber } from "@/lib/format";
 import { useI18n, type Dict } from "@/lib/i18n";
 import { VIEWS, getQuestions } from "@/lib/views";
 
@@ -125,7 +126,7 @@ function Column({ endpoint, color, answer, base, now }: {
   base?: QuestionResult;
   now: number;
 }) {
-  const { lang, t } = useI18n();
+  const { t } = useI18n();
   const r = answer.result;
   const diff = r ? differentRows(r, base) : null;
   const foreign = r?.foreign_words ?? [];
@@ -157,10 +158,7 @@ function Column({ endpoint, color, answer, base, now }: {
         )}
         {r.status === "ok" && (
           <div className="grid gap-1.5">
-            <div className="flex flex-wrap justify-between gap-2 text-[12.5px] text-ink-3">
-              <span>{t.sqlRowsCount(formatNumber(r.row_count, lang))}</span>
-              {diff && diff.size > 0 && <span className="font-semibold text-warn">{t.diffRowsCount(diff.size)}</span>}
-            </div>
+            {diff && diff.size > 0 && <span className="text-[12.5px] font-semibold text-warn">{t.diffRowsCount(diff.size)}</span>}
             <ResultTable columns={r.columns} rows={r.rows} differs={diff ? (i) => diff.has(i) : undefined} />
           </div>
         )}
@@ -184,49 +182,38 @@ function Compare({ base, others, colors }: {
   others: { endpoint: Endpoint; result: QuestionResult }[];
   colors: Record<string, string>;
 }) {
-  const { lang, t } = useI18n();
+  const { t } = useI18n();
   const b = base.result;
+  const verdict = (r: QuestionResult): ReactNode => {
+    if (r.status === "error" || b.status === "error") {
+      return r.status === b.status ? <Verdict ok>{t.bothBlocked}</Verdict> : <Verdict ok={false}>{t.differsRef}</Verdict>;
+    }
+    if (r.status === b.status && sameRow(r.rows as unknown[], b.rows as unknown[])) {
+      return <Verdict ok>{r.rows.length ? t.rowsMatchDetail(r.rows.length) : t.bothEmptyDetail}</Verdict>;
+    }
+    const total = Math.max(r.rows.length, b.rows.length);
+    const differ = Array.from({ length: total }, (_, i) => !sameRow(r.rows[i], b.rows[i])).filter(Boolean).length;
+    return <Verdict ok={false}>{differ ? t.rowsDiffDetail(differ, total) : t.differsRef}</Verdict>;
+  };
+  const side = (endpoint: Endpoint, r: QuestionResult) => ({ name: endpoint.name, color: colors[endpoint.endpoint_id], tpotMs: firstSql(r)?.tpot_ms });
   return (
-    <div className="grid gap-2 border-t border-line pt-4">
-      <h3 className="text-[14px] font-bold">{t.compareTableTitle(base.endpoint.name)}</h3>
-      <div className="overflow-x-auto rounded-lg border border-line">
-        <table role="table" aria-label={t.compareTableTitle(base.endpoint.name)} className="w-full text-left text-[13.5px] [&_td]:[overflow-wrap:anywhere] max-sm:block">
-          <thead className="bg-sunken text-[12px] text-ink-3 max-sm:hidden">
-            <tr><th className="px-3.5 py-1.5 font-medium">{t.colEndpoint}</th><th className="px-3.5 py-1.5 font-medium">{t.colResult}</th><th className="px-3.5 py-1.5 font-medium">{t.colSpeed}</th></tr>
-          </thead>
-          <tbody className="max-sm:block">
-            {others.map(({ endpoint, result: r }) => {
-              let verdict: ReactNode;
-              if (r.status === "error" || b.status === "error") {
-                verdict = r.status === b.status ? <b className="text-good">{t.bothBlocked}</b> : <b className="text-bad">{t.differsRef}</b>;
-              } else if (r.status === b.status && sameRow(r.rows as unknown[], b.rows as unknown[])) {
-                verdict = <><b className="text-good">{t.matchesRef}</b><small className="block text-[12.5px] text-ink-3">{r.rows.length ? t.rowsMatchDetail(r.rows.length) : t.bothEmptyDetail}</small></>;
-              } else {
-                const total = Math.max(r.rows.length, b.rows.length);
-                const differ = Array.from({ length: total }, (_, i) => !sameRow(r.rows[i], b.rows[i])).filter(Boolean).length;
-                verdict = <><b className="text-warn">{t.differsRef}</b><small className="block text-[12.5px] text-ink-3">{t.rowsDiffDetail(differ, total)}</small></>;
-              }
-              const mine = firstSql(r)?.tpot_ms;
-              const theirs = firstSql(b)?.tpot_ms;
-              const speed = mine && theirs ? theirs / mine : null;
-              return (
-                <tr key={endpoint.endpoint_id} role="row" className="border-t border-line align-top max-sm:grid max-sm:gap-0.5 max-sm:py-1.5">
-                  <td data-label={t.colEndpoint} className="px-3.5 py-2.5 max-sm:block max-sm:py-1 max-sm:before:block max-sm:before:text-[11.5px] max-sm:before:text-ink-3 max-sm:before:content-[attr(data-label)]"><span className="flex items-center gap-2 font-bold"><Dot color={colors[endpoint.endpoint_id]} />{endpoint.name}</span></td>
-                  <td data-label={t.colResult} className="px-3.5 py-2.5 max-sm:block max-sm:py-1 max-sm:before:block max-sm:before:text-[11.5px] max-sm:before:text-ink-3 max-sm:before:content-[attr(data-label)]">{verdict}</td>
-                  <td data-label={t.colSpeed} className="px-3.5 py-2.5 max-sm:block max-sm:py-1 max-sm:before:block max-sm:before:text-[11.5px] max-sm:before:text-ink-3 max-sm:before:content-[attr(data-label)]">
-                    {speed === null ? <span className="text-ink-3">{t.insufficientMetrics}</span> : (
-                      <>
-                        <b className={speed >= 1 ? "text-good" : "text-bad"}>{speed >= 1 ? t.fasterBy(formatSpeedup(speed, lang)) : t.slowerBy(formatSpeedup(1 / speed, lang))}</b>
-                        {r.repairs > 0 && <small className="block text-[12.5px] text-ink-3">{t.repairedNote(r.repairs)}</small>}
-                      </>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+    <div className="border-t border-line pt-4">
+      <Summary
+        refName={base.endpoint.name}
+        columns={[t.colResult, t.colSpeed]}
+        rows={others.map(({ endpoint, result: r }) => ({
+          id: endpoint.endpoint_id,
+          name: endpoint.name,
+          color: colors[endpoint.endpoint_id],
+          cells: [
+            <span key="result" className="flex flex-wrap items-center gap-1.5">
+              {verdict(r)}
+              {r.repairs > 0 && <Pill tone="idle">{t.repairedNote(r.repairs)}</Pill>}
+            </span>,
+            <Speed key="speed" mine={side(endpoint, r)} base={side(base.endpoint, b)} />,
+          ],
+        }))}
+      />
     </div>
   );
 }
@@ -236,7 +223,6 @@ function ViewsDrawer({ onClose }: { onClose: () => void }) {
   return (
     <Drawer title={t.dataSchemaTitle} onClose={onClose}>
       <div className="grid gap-4">
-        <p className="text-[13.5px] text-ink-2">{t.dataSchemaIntro}</p>
         {VIEWS.map((v) => (
           <section key={v.name} className="grid gap-1.5">
             <h3 className="text-[14px]">

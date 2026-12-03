@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import InvoiceDetail from "@/components/Invoice";
 import JobLogDrawer, { type LogPart } from "@/components/JobLogDrawer";
 import type { PageId } from "@/components/Console";
+import { Speed, Summary, Verdict } from "@/components/Summary";
 import {
   Button,
   CodeBlock,
@@ -37,7 +38,7 @@ import {
   type RunReport,
 } from "@/lib/api";
 import { KEY_FIELDS_BY_LANG, describeField, fieldText, isEmptyValue, leafFields, sameValue, type FieldValue } from "@/lib/fields";
-import { formatMoney, formatMs, formatNumber, formatSpeedup } from "@/lib/format";
+import { formatMoney, formatMs, formatNumber } from "@/lib/format";
 import { useI18n, type Dict, type Lang } from "@/lib/i18n";
 import { durationText, endpointState, ocrState, silentLine, systemState, type PartState } from "@/lib/liveness";
 import { SAMPLES } from "@/lib/official";
@@ -131,44 +132,16 @@ interface PairComparison {
   equalFields: number | null;
   totalFields: number | null;
   differingPaths: string[];
-  speedup: number | null;
   tpotMs: number | null | undefined;
-  baseTpotMs: number | null | undefined;
 }
 
-function diffNote(paths: string[], lang: Lang, t: Dict): string {
-  if (paths.length === 0) return t.allFieldsMatch;
+// the first four fields in the reader's words, and how many more
+function fieldNames(paths: string[], lang: Lang): [string[], number] {
   const named = paths.slice(0, 4).map((path) => {
     const { group, label } = describeField(path, lang);
     return `${group} · ${label.toLowerCase()}`;
   });
-  return t.differsAt(named, Math.max(0, paths.length - 4));
-}
-
-function Conclusion({ cmp, refName }: { cmp: PairComparison; refName: string }) {
-  const { lang, t } = useI18n();
-  const same = cmp.differingPaths.length === 0;
-  return (
-    <section className="grid gap-2" data-testid={`conclusion-${cmp.endpointId}`} aria-label={`${cmp.name} · ${t.compareTableTitle(refName)}`}>
-      <h3 className="text-[13.5px] font-semibold text-ink-2">{cmp.name} · {t.compareTableTitle(refName)}</h3>
-      <div className="grid gap-x-7 gap-y-3 sm:grid-cols-2">
-        {cmp.equalFields !== null && cmp.totalFields !== null && (
-          <div className="grid content-start gap-0.5">
-            <span className="text-[13px] font-medium text-ink-3">{t.matchFieldsLabel}</span>
-            <b className={cx("num text-[24px] leading-tight", same ? "text-good" : "text-warn")}>{t.fieldsCount(cmp.equalFields, cmp.totalFields)}</b>
-            <small className="text-[13px] text-ink-2">{diffNote(cmp.differingPaths, lang, t)}</small>
-          </div>
-        )}
-        {cmp.speedup !== null && (
-          <div className="grid content-start gap-0.5">
-            <span className="text-[13px] font-medium text-ink-3">{cmp.speedup >= 1 ? t.fasterLabel : t.slowerLabel}</span>
-            <b className={cx("num text-[24px] leading-tight", cmp.speedup >= 1 ? "text-good" : "text-bad")}>{formatSpeedup(cmp.speedup, lang)}</b>
-            <small className="text-[13px] text-ink-2">{t.tpotDetail(formatMs(cmp.tpotMs, lang), formatMs(cmp.baseTpotMs, lang))}</small>
-          </div>
-        )}
-      </div>
-    </section>
-  );
+  return [named, Math.max(0, paths.length - 4)];
 }
 
 function SavedInvoices({ api, refresh }: { api: Api; refresh: number }) {
@@ -436,23 +409,25 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
         totalFields = runReport.total_fields;
         differingPaths = runReport.differing_fields;
       }
-      const speedup = runReport.tpot_ms && refRun.tpot_ms ? refRun.tpot_ms / runReport.tpot_ms : null;
       comparisons.push({
         endpointId: c.endpoint_id,
         name: c.name,
         equalFields,
         totalFields,
         differingPaths,
-        speedup,
         tpotMs: runReport.tpot_ms,
-        baseTpotMs: refRun.tpot_ms,
       });
     }
   }
   const stored = result?.stored_endpoint ? runs[result.stored_endpoint] : undefined;
   const ungrounded = result?.grounding?.ungrounded_fields ?? [];
   const itemSum = result?.item_check?.invoice_sum; // null: the totals could not be checked
-  const hasItemSum = typeof itemSum === "boolean";
+  const footer: [boolean, string][] = [];
+  if (stored) footer.push([true, t.savedFrom(stored.name)]);
+  if (result?.already_saved) footer.push([false, t.alreadySaved]);
+  if (typeof itemSum === "boolean") footer.push([itemSum, itemSum ? t.invSumMatch : t.invSumMismatch]);
+  if (ungrounded.length > 0) footer.push([false, t.ungroundedFieldsWarn(ungrounded.length, ...fieldNames(ungrounded, lang))]);
+  const colorOf = (id: string) => colors[id] ?? "var(--ink-2)";
 
   const firstAt = (match: (line: JobEvent) => boolean) => events.find(match)?.t;
   const failedAt = job?.status === "failed" ? (job.error ?? "").split(":")[0] : null;
@@ -528,7 +503,6 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
           <div className="grid min-w-0 gap-3">
             <div>
               <b className="block truncate text-[15px]">{file ? file.name : t.selectImage}</b>
-              <span className="text-[13px] text-ink-3">{t.imageConstraints}</span>
               <div className="mt-1.5 grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,215px),1fr))]">
                 {SAMPLES.map((s) => (
                   <button key={s.id} type="button" onClick={() => pickSample(s)} className="flex items-center gap-2 rounded-lg border border-line py-1 pl-1 pr-2.5 text-left text-[12.5px] text-ink-2 hover:bg-sunken">
@@ -726,24 +700,31 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
               </div>
             )}
 
-            {(comparisons.length > 0 || stored || result?.already_saved || hasItemSum || ungrounded.length > 0) && (
-              <div className="grid gap-4 rounded-b-2xl border-t border-line bg-sunken px-[18px] py-4">
-                {referenceId && comparisons.map((cmp) => (
-                  <Conclusion key={cmp.endpointId} cmp={cmp} refName={nameOf(referenceId)} />
-                ))}
-                {(stored || hasItemSum) && (
-                  <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-ink-2">
-                    {stored && <p>{t.storedFrom} <b className="text-ink">{stored.name}</b>.</p>}
-                    {hasItemSum && (
-                      <p className="flex flex-wrap items-center gap-2">
-                        <span>{t.itemCheckLabel}</span>
-                        <Pill tone={itemSum ? "good" : "warn"}>{itemSum ? t.invSumMatch : t.invSumMismatch}</Pill>
-                      </p>
-                    )}
-                  </div>
-                )}
-                {result?.already_saved && <Notice tone="warn">{t.alreadySaved}</Notice>}
-                {ungrounded.length > 0 && <Notice tone="warn">{t.ungroundedFieldsWarn(ungrounded.length, ungrounded.join(", "))}</Notice>}
+            {(comparisons.length > 0 || footer.length > 0) && (
+              <div className="border-t border-line px-[18px] py-4">
+                <Summary
+                  refName={referenceId ? nameOf(referenceId) : null}
+                  columns={[t.colData, t.colSpeed]}
+                  rows={comparisons.map((cmp) => ({
+                    id: cmp.endpointId,
+                    name: cmp.name,
+                    color: colorOf(cmp.endpointId),
+                    cells: [
+                      cmp.equalFields === null || cmp.totalFields === null ? <span key="data" className="text-ink-3">{t.insufficientMetrics}</span> : (
+                        <div key="data">
+                          <Verdict ok={cmp.differingPaths.length === 0}>{t.fieldsCount(cmp.equalFields, cmp.totalFields)}</Verdict>
+                          {cmp.differingPaths.length > 0 && <p className="mt-1.5 text-[13px] text-warn">{t.differsAt(...fieldNames(cmp.differingPaths, lang))}</p>}
+                        </div>
+                      ),
+                      <Speed
+                        key="speed"
+                        mine={{ name: cmp.name, color: colorOf(cmp.endpointId), tpotMs: cmp.tpotMs }}
+                        base={{ name: nameOf(referenceId!), color: colorOf(referenceId!), tpotMs: refRun?.tpot_ms }}
+                      />,
+                    ],
+                  }))}
+                  footer={footer.length > 0 && footer.map(([ok, text]) => <Verdict key={text} ok={ok} wrap>{text}</Verdict>)}
+                />
               </div>
             )}
           </>

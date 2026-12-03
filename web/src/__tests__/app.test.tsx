@@ -151,7 +151,7 @@ describe("work keeps running on other pages", () => {
     await user.click(navLink(/Truy vấn SQL/));
     act(() => release());
     await user.click(navLink(/Trích xuất hóa đơn/));
-    expect(await screen.findByTestId(`conclusion-${FAST}`)).toBeVisible();
+    expect(await screen.findByRole("table", { name: "So sánh với vanilla" })).toBeVisible();
   });
 });
 
@@ -470,12 +470,16 @@ describe("node 1", () => {
 
     const refSelect = screen.getByLabelText("Đối chiếu với");
     expect(refSelect).toHaveValue(BASE);
-    const conclusion = screen.getByTestId(`conclusion-${FAST}`);
-    expect(conclusion).toHaveTextContent("1,43×");
+    const summary = screen.getByRole("table", { name: "So sánh với vanilla" });
+    expect(within(summary).getByText(`${leafFields(INVOICE).length}/${leafFields(INVOICE).length} trường`)).toHaveAttribute("data-ok", "true");
+    expect(summary).toHaveTextContent("Nhanh hơn 1,43×");
+    expect(within(summary).getByRole("img", { name: "TPOT: adaptive 14 ms, vanilla 20 ms" })).toBeInTheDocument();
+    expect(screen.getByText("Đã lưu từ adaptive")).toHaveAttribute("data-ok", "true");
+    for (const small of ["Độ khớp dữ liệu", "Khớp hoàn toàn", "14 ms so với 20 ms", "JPEG hoặc PNG, tối đa 10 MB"]) expect(screen.queryByText(small)).toBeNull();
 
     // Switching reference endpoint flips comparison direction dynamically
     await user.selectOptions(refSelect, FAST);
-    expect(screen.getByTestId(`conclusion-${BASE}`)).toHaveTextContent("0,7×");
+    expect(screen.getByRole("table", { name: "So sánh với adaptive" })).toHaveTextContent("Chậm hơn 1,43×");
 
     // Expand all fields and open log drawer
     const total = leafFields(INVOICE).length;
@@ -488,8 +492,8 @@ describe("node 1", () => {
   it("says an image already in the database is not saved again", async () => {
     const dup = doneJob({ stored_endpoint: undefined, stored_from_fallback: undefined, already_saved: "devset-run:m0_04_001" });
     await runNode1(vi.fn().mockResolvedValue(dup));
-    expect(await screen.findByText(/Hóa đơn này đã có trong cơ sở dữ liệu nên không lưu thêm/)).toBeInTheDocument();
-    expect(screen.queryByText(/Đã lưu hóa đơn từ/)).toBeNull();
+    expect(await screen.findByText("Đã có trong cơ sở dữ liệu, không lưu thêm")).toHaveAttribute("data-ok", "false");
+    expect(screen.queryByText(/Đã lưu từ/)).toBeNull();
     expect(screen.queryByRole("tab")).toBeNull();
   });
 
@@ -513,7 +517,7 @@ describe("node 1", () => {
     expect(JSON.parse(within(shown("vanilla")).getByText(/document_type/).textContent!)).toEqual(other);
     expect(shown("adaptive")).toHaveTextContent("(đã lưu)");
     expect(shown("vanilla")).not.toHaveTextContent("(đã lưu)");
-    expect(screen.getByTestId(`conclusion-${FAST}`)).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "So sánh với vanilla" })).toBeInTheDocument();
 
     await user.click(within(shown("vanilla")).getByRole("button", { name: "Sao chép JSON của vanilla" }));
     expect(await navigator.clipboard.readText()).toBe(JSON.stringify(other, null, 2));
@@ -547,16 +551,38 @@ describe("node 1", () => {
     await runNode1(vi.fn().mockResolvedValue(doneJob({
       grounding: { checked_fields: 5, grounded_fields: 4, ungrounded_fields: ["seller.name"] },
     })));
-    expect(await screen.findByText(/1 trường không xuất hiện trong văn bản OCR: seller\.name/)).toBeInTheDocument();
-    expect(screen.getByText("Đối soát mặt hàng:").parentElement).toHaveTextContent("Lệch tổng tiền");
+    expect(await screen.findByText("1 trường không có trong văn bản OCR: Đơn vị bán · tên")).toHaveAttribute("data-ok", "false");
+    expect(screen.getByText("Lệch tổng tiền mặt hàng")).toHaveAttribute("data-ok", "false");
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByLabelText("Chi tiết hóa đơn")).toBeNull();
   });
 
   it("says nothing about the item totals when they could not be checked", async () => {
     await runNode1(vi.fn().mockResolvedValue(doneJob({ item_check: { lines: [null], invoice_sum: null } })));
-    await screen.findByText(/Đã lưu hóa đơn từ/);
-    expect(screen.queryByText("Đối soát mặt hàng:")).toBeNull();
+    await screen.findByText("Đã lưu từ adaptive");
+    expect(screen.queryByText(/mặt hàng khớp|Lệch tổng tiền/)).toBeNull();
+  });
+
+  it("names the fields that differ, and shows the slower side in the summary", async () => {
+    const other = { ...INVOICE, seller: { ...INVOICE.seller, name: "MINIMART" } };
+    await runNode1(vi.fn().mockResolvedValue(doneJob({
+      runs: { [FAST]: run(FAST, "adaptive", { payload: other, tpot_ms: 40 }), [BASE]: run(BASE, "vanilla") },
+      item_check: { lines: [true], invoice_sum: true },
+    })));
+    const summary = await screen.findByRole("table", { name: "So sánh với vanilla" });
+    const total = leafFields(INVOICE).length;
+    expect(within(summary).getByText(`${total - 1}/${total} trường`)).toHaveAttribute("data-ok", "false");
+    expect(summary).toHaveTextContent("Khác tại: Đơn vị bán · tên");
+    expect(summary).toHaveTextContent("Chậm hơn 2×");
+    expect(screen.getByText("Tổng mặt hàng khớp")).toHaveAttribute("data-ok", "true");
+  });
+
+  it("keeps the saved and checked marks when a single endpoint ran", async () => {
+    await runNode1(vi.fn().mockResolvedValue(doneJob({
+      endpoints: [{ endpoint_id: FAST, name: "adaptive", model_id: "m" }], baseline: null, runs: { [FAST]: run(FAST, "adaptive") },
+    })));
+    expect(await screen.findByText("Đã lưu từ adaptive")).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: /So sánh với/ })).toBeNull();
   });
 
   it("flags silent endpoints without showing informal 'Sống' status", async () => {
@@ -595,7 +621,9 @@ describe("node 2", () => {
     await screen.findByText("Tổng chi tiêu là 3.912.000 đồng.");
 
     const compare = screen.getByRole("table", { name: "So sánh với vanilla" });
-    expect(compare).toHaveTextContent("Khác biệt");
+    expect(within(compare).getByText("Khác 1/1 dòng")).toHaveAttribute("data-ok", "false");
+    expect(within(compare).getByRole("img", { name: "TPOT: adaptive 15 ms, vanilla 20 ms" })).toBeInTheDocument();
+    expect(screen.queryByText("1 dòng")).toBeNull();
     expect(compare).toHaveTextContent("Nhanh hơn 1,33×");
 
     // Switch comparison reference to adaptive
@@ -609,6 +637,7 @@ describe("node 2", () => {
     await user.click(await screen.findByRole("button", { name: "Lược đồ dữ liệu" }));
     const drawer = screen.getByRole("dialog", { name: "Lược đồ dữ liệu" });
     expect(drawer).toHaveTextContent("v_invoice_facts");
+    expect(drawer).not.toHaveTextContent("khung nhìn SQL");
   });
 });
 
@@ -628,9 +657,38 @@ describe("node 3", () => {
     await user.click(await screen.findByRole("button", { name: "Chi tiêu gần đây" }));
     const totals = await screen.findByLabelText("Tổng hợp số liệu");
     expect(totals).toHaveTextContent("3.912.548 VND");
-    expect(screen.getByRole("table", { name: "So sánh với vanilla" })).toHaveTextContent("Số liệu khớp");
+    const compare = screen.getByRole("table", { name: "So sánh với vanilla" });
+    expect(within(compare).getByText("Giống 2/2")).toHaveAttribute("data-ok", "true");
+    expect(within(compare).getByText("Khớp 2/2 số")).toHaveAttribute("data-ok", "true");
+    expect(within(compare).getByRole("img", { name: "TPOT: adaptive 16 ms, vanilla 20 ms" })).toBeInTheDocument();
+    expect(compare).not.toHaveTextContent(/so với/);
     expect(screen.queryByText("biểu đồ cột")).toBeNull();
     expect(screen.queryByText("Số đều khớp")).toBeNull();
+  });
+
+  it("warns in the summary about other charts, unchecked numbers and a report that failed", async () => {
+    const report = vi.fn(async (endpointId: string) => (endpointId === BASE ? written(endpointId) : written(endpointId, {
+      dashboard: { ...REPORT.dashboard, charts: REPORT.dashboard.charts.slice(0, 2) },
+      number_check: { numbers: 5, ungrounded: ["12.345"] },
+    })));
+    open("node3", fakeApi({ report }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Chi tiêu gần đây" }));
+    const compare = await screen.findByRole("table", { name: "So sánh với vanilla" });
+    expect(within(compare).getByText("Giống 1/2")).toHaveAttribute("data-ok", "false");
+    expect(within(compare).getByText("Khớp 4/5 số")).toHaveAttribute("data-ok", "false");
+  });
+
+  it("does not call the numbers of a failed report verified", async () => {
+    const report = vi.fn(async (endpointId: string) => (endpointId === BASE ? written(endpointId) : written(endpointId, {
+      report: { status: "transport_error", text: "", error: "HTTP 500" }, number_check: { numbers: 0, ungrounded: [] },
+    })));
+    open("node3", fakeApi({ report }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Chi tiêu gần đây" }));
+    const compare = await screen.findByRole("table", { name: "So sánh với vanilla" });
+    expect(within(compare).getByText("Lỗi tạo báo cáo")).toHaveAttribute("data-ok", "false");
+    expect(compare).toHaveTextContent("Chưa đủ dữ liệu");
   });
 
   const source = (limit: number | null, count = limit ?? 25): ReportData => ({
@@ -650,13 +708,12 @@ describe("node 3", () => {
     const { user, drawer } = await openSource(api);
     expect(reportData).toHaveBeenCalledWith(10);
     const titles = await within(drawer).findAllByRole("heading", { level: 3 });
-    expect(titles.map((h) => h.firstChild!.textContent)).toEqual(REPORT.tables.map((tbl) => tbl.title));
-    expect(drawer).toHaveTextContent("6 bảng số liệu lấy từ cơ sở dữ liệu theo phạm vi: 10 hóa đơn có ngày lập gần nhất.");
-    expect(drawer).toHaveTextContent("số nào trong báo cáo không có ở đây sẽ bị tô vàng");
+    expect(titles.map((h) => h.textContent)).toEqual(REPORT.tables.map((tbl) => tbl.title));
+    expect(drawer).not.toHaveTextContent("bảng số liệu lấy từ cơ sở dữ liệu");
 
     await user.click(within(drawer).getByRole("radio", { name: "Tất cả hóa đơn" }));
     expect(reportData).toHaveBeenLastCalledWith(null);
-    expect(await within(drawer).findByText(/theo phạm vi: tất cả 25 hóa đơn đã lưu/)).toBeInTheDocument();
+    await waitFor(() => expect(within(within(drawer).getAllByRole("table")[0]).getAllByRole("cell")[0]).toHaveTextContent(/^25$/));
 
     await user.click(within(drawer).getByRole("button", { name: "Đóng" }));
     expect(screen.getByRole("radio", { name: "Tất cả hóa đơn" })).toHaveAttribute("aria-checked", "true");
@@ -904,6 +961,16 @@ describe("layout on every screen size", () => {
     const views = await screen.findByRole("group", { name: "Chế độ hiển thị trường" });
     expect(views).toHaveClass("max-sm:w-full");
     for (const button of within(views).getAllByRole("button")) expect(button).toHaveClass("whitespace-nowrap");
+  });
+
+  it("stacks each summary row where there is little room, with its column names", async () => {
+    open("node2", fakeApi());
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^Q1/ }));
+    const compare = await screen.findByRole("table", { name: "So sánh với vanilla" });
+    expect(within(compare).getAllByRole("cell").map((c) => c.getAttribute("data-label"))).toEqual(["Endpoint", "Kết quả", "Tốc độ (TPOT)"]);
+    for (const cell of within(compare).getAllByRole("cell")) expect(cell).toHaveClass("@max-[740px]:block", "[overflow-wrap:break-word]");
+    expect(within(compare).getByText("Khớp 1/1 dòng").parentElement).toHaveClass("whitespace-nowrap"); // narrow tablets break names between letters otherwise
   });
 
   it("shows the benchmark metric tabs two by two on phones", async () => {
