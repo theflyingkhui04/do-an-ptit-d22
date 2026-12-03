@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import Console from "@/components/Console";
-import { ApiError, createApi, type Api, type BenchRun, type DetectResult, type Endpoint, type Job, type QuestionResult, type ReportData, type ReportResult } from "@/lib/api";
+import { ApiError, createApi, type Api, type BenchRun, type DetectResult, type Endpoint, type Job, type QuestionResult, type ReportData, type ReportResult, type SpeedResult } from "@/lib/api";
 import { leafFields } from "@/lib/fields";
 
-import { BASE, CHAIN, ENDPOINTS, FAST, INVOICE, REPORT, doneJob, endpoint, fakeApi, jobEvents, jpegFile, question, run, speedRun } from "./fakes";
+import { BASE, ENDPOINTS, FAST, INVOICE, REPORT, doneJob, endpoint, fakeApi, jobEvents, jpegFile, question, run, speedRun } from "./fakes";
 
 function open(page: string, api: Api) {
   window.sessionStorage.setItem("ptit-demo-key", "good-key-123");
@@ -750,27 +750,7 @@ describe("node 3", () => {
 });
 
 describe("benchmark page", () => {
-  const chainRun = (): BenchRun => ({
-    run_id: "bn_0000000000ff",
-    kind: "chain",
-    status: "done",
-    config: { kind: "chain", endpoint_ids: [BASE, FAST], sample_id: "m0_04_001" },
-    progress: { done: 2, total: 2 },
-    result: {
-      kind: "chain", live: true, sample_id: "m0_04_001", ocr_ms: 8000, baseline: BASE,
-      endpoints: [BASE, FAST].map((id) => ({
-        endpoint_id: id, name: id === BASE ? "vanilla" : "adaptive",
-        timings_ms: { node1: id === BASE ? 8000 : 6000, node2: 7000, node3: 4500 }, total_ms: 0,
-        node1: doneJob().result.runs![id], invoice: doneJob().result.invoice!, questions: CHAIN.questions,
-        report: CHAIN.report, number_check: CHAIN.number_check,
-        same_as_baseline: id === BASE ? null : { node1: true, node2: true, node3: false },
-      })),
-    },
-    error: null,
-    created_at: "2026-11-12T03:00:00Z",
-  });
-
-  it("uses Task 1/2/3, dataset/single-invoice tabs, and clean result headers", async () => {
+  it("uses Task 1/2/3 and clean result headers", async () => {
     let finish: (run: BenchRun) => void = () => undefined;
     const running: BenchRun = { ...speedRun(), status: "running", progress: { done: 8, total: 32 }, result: {} };
     const bench = vi.fn().mockResolvedValueOnce(running).mockImplementationOnce(() => new Promise<BenchRun>((resolve) => {
@@ -781,9 +761,8 @@ describe("benchmark page", () => {
     open("result", api);
     const user = userEvent.setup();
 
-    expect(await screen.findByRole("radio", { name: "Trên tập hóa đơn" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Trên một hóa đơn" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Task 1" })).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: "Task 1" })).toBeInTheDocument();
+    for (const gone of ["Trên tập hóa đơn", "Trên một hóa đơn"]) expect(screen.queryByText(gone)).toBeNull();
     expect(screen.getByRole("radio", { name: "Task 2" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Task 3" })).toBeInTheDocument();
     expect(screen.queryByText(/Node 1 \(W1\)/)).toBeNull();
@@ -811,22 +790,32 @@ describe("benchmark page", () => {
     expect(within(screen.getByRole("group", { name: "Concurrency 8" })).getByText("Nhanh hơn 1,14×")).toBeInTheDocument();
   });
 
-  it("runs single-invoice benchmark with Task 1/2/3 and no M3-06 badges", async () => {
-    const api = fakeApi({ bench: vi.fn(async () => chainRun()) });
-    open("result", api);
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole("radio", { name: "Trên một hóa đơn" }));
-    expect(screen.queryByText("Chuẩn thực nghiệm")).toBeNull();
-    expect(screen.queryByText(/M3-06/)).toBeNull();
-    expect(screen.getByText("Task 1")).toBeInTheDocument();
-    expect(screen.getByText("Task 2")).toBeInTheDocument();
-    expect(screen.getByText("Task 3")).toBeInTheDocument();
+  it("leaves the old single-invoice runs out of the results and the history", async () => {
+    const chain = { ...speedRun(), run_id: "bn_0000000000ff", kind: "chain", config: { kind: "chain", endpoint_ids: [BASE, FAST] }, result: { kind: "chain", endpoints: [] } } as unknown as BenchRun;
+    open("result", fakeApi({ benches: vi.fn(async () => ({ runs: [chain, speedRun()] })) }));
+    expect(await screen.findByRole("group", { name: "Concurrency 8" })).toBeInTheDocument();
+    const history = screen.getByRole("region", { name: "Lịch sử đánh giá" });
+    expect(within(history).getAllByRole("button")).toHaveLength(1);
+  });
 
-    await user.click(screen.getByRole("button", { name: "Bắt đầu đo" }));
-    const quality = await screen.findByRole("table", { name: "Bảng đối chiếu chất lượng" });
-    expect(quality).toHaveTextContent("6/6");
-    await user.click(screen.getByRole("button", { name: "Xem chi tiết adaptive" }));
-    expect(screen.getByRole("dialog", { name: "Chi tiết · adaptive" })).toBeInTheDocument();
+  it("does not follow a single-invoice run that is still marked as running", async () => {
+    const chain = { ...speedRun(), run_id: "bn_0000000000fe", kind: "chain", status: "running" } as unknown as BenchRun;
+    const api = fakeApi({ benches: vi.fn(async () => ({ runs: [chain] })) });
+    open("result", api);
+    await screen.findByRole("button", { name: "Bắt đầu đo" });
+    expect(api.bench).not.toHaveBeenCalled();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("gives a colour to each endpoint of an old run, also to endpoints removed since", async () => {
+    const run = speedRun();
+    const renamed: Record<string, [string, string]> = { [BASE]: ["ep_gone0001", "qwen2.5-7b-vanilla"], [FAST]: ["ep_gone0002", "qwen2.5-7b-adaptive"] };
+    const old = { ...run, result: { ...run.result, baseline: "ep_gone0001", cells: (run.result as SpeedResult).cells.map((c) => ({ ...c, endpoint_id: renamed[c.endpoint_id][0], name: renamed[c.endpoint_id][1] })) } } as BenchRun;
+    open("result", fakeApi({ benches: vi.fn(async () => ({ runs: [old] })) }));
+    const picker = (await screen.findByLabelText("Đối chiếu với")).parentElement!;
+    expect(picker.querySelector("i")!.style.background).toBe("var(--lane-1)");
+    const light = screen.getByRole("group", { name: "Concurrency 1" });
+    expect([...light.querySelectorAll("i")].map((dot) => dot.style.background)).toEqual(["var(--lane-1)", "var(--lane-2)"]);
   });
 });
 

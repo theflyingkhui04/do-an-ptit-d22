@@ -25,11 +25,6 @@ export const M3_05_SPEEDUP: Record<"W1" | "W2" | "W3", Record<string, number[]>>
 
 export const M3_05_LABEL = "Số chính thức M3-05: GPU L4, 5 lần đo, mỗi lần 32 yêu cầu; mốc là vanilla.";
 
-export const M3_06_CHAIN = [
-  { name: "vanilla", node1: 7955, node2: 7046, node3: 4719 },
-  { name: "static k=3", node1: 6170, node2: 7189, node3: 3832 },
-];
-
 export const M3_06_LABEL = "Số chính thức M3-06, GPU A10G: trung vị Node 1 trên 30 hoá đơn, tổng 6 câu Q1–Q6, 1 báo cáo.";
 
 export const WORKLOAD_LABELS: Record<string, string> = {

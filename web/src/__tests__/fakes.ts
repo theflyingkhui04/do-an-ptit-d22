@@ -158,25 +158,6 @@ export function question(extra: Partial<QuestionResult> = {}): QuestionResult {
   };
 }
 
-const q = (id: string, columns: string[], rows: unknown[][], extra: Partial<QuestionResult> = {}) => ({
-  ...question({ question: id, columns, rows, row_count: rows.length, calls: [], answer: null, ...extra }),
-  question_id: id,
-});
-
-// Q1-Q6 results and report of the chain mode (Node 1 -> 2 -> 3, as in M3-06).
-export const CHAIN = {
-  questions: [
-    q("Q1", ["tong"], [[3912548]]),
-    q("Q2", ["description", "total_quantity"], [["Sữa chua", 12], ["Bánh mì", 6500]]),
-    q("Q3", ["seller_name", "total"], [["MINIMART ANAN", 2500000], ["Nhà sách Cẩm Phả", 75000]]),
-    q("Q4", ["so_hoa_don"], [[3]]),
-    q("Q5", ["issued_date", "total"], [["2020-08-10", 420000], ["2020-08-11", 980000], ["2020-08-12", 150000]]),
-    q("Q6", [], [], { status: "no_data" }),
-  ],
-  report: { status: "ok", text: "Tháng 08/2020 có tổng chi tiêu 3.912.548 đồng trên 25 hoá đơn.", metrics: { tpot_ms: 16 } },
-  number_check: { numbers: 4, ungrounded: [] },
-};
-
 // Node 3 on its own: request + fixed tables, charts chosen by the model.
 export const REPORT: ReportResult = {
   request: "Báo cáo chi tiêu và dashboard của các hoá đơn gần nhất",

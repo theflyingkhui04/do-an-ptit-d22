@@ -292,28 +292,6 @@ export interface SpeedResult {
   cells: BenchCell[];
 }
 
-export interface ChainRow {
-  endpoint_id: string;
-  name: string;
-  timings_ms: { node1: number; node2: number; node3: number };
-  total_ms: number;
-  node1: RunReport;
-  invoice: InvoicePayload | null;
-  questions: (QuestionResult & { question_id: string })[];
-  report: Node3Report;
-  number_check: { numbers: number; ungrounded: string[] };
-  same_as_baseline: { node1: boolean; node2: boolean; node3: boolean } | null;
-}
-
-export interface ChainResult {
-  kind: "chain";
-  live: boolean;
-  sample_id: string;
-  ocr_ms: number | null;
-  baseline: string | null;
-  endpoints: ChainRow[];
-}
-
 export type BenchStatus = "queued" | "running" | "done" | "failed" | "interrupted";
 
 export interface BenchConfig {
@@ -323,7 +301,6 @@ export interface BenchConfig {
   loads?: number[];
   requests?: number;
   repeats?: number;
-  sample_id?: string;
 }
 
 export interface BenchRun {
@@ -332,7 +309,7 @@ export interface BenchRun {
   status: BenchStatus;
   config: BenchConfig;
   progress: { done?: number; total?: number };
-  result: SpeedResult | ChainResult | Record<string, never>;
+  result: SpeedResult | { kind?: undefined }; // empty until it ends
   error: string | null;
   created_at: string;
 }

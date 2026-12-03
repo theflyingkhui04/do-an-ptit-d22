@@ -389,11 +389,18 @@ export function baseModel(e: Endpoint): string {
 }
 
 // Distinct validated colours assigned in endpoint order (no special grey baseline lock).
+const COLOR_SLOTS = ["var(--lane-1)", "var(--lane-2)", "var(--lane-3)", "var(--lane-ref)"];
+
 export function endpointColors(endpoints: Endpoint[]): Record<string, string> {
+  return Object.fromEntries(endpoints.map((e, i) => [e.endpoint_id, COLOR_SLOTS[i % COLOR_SLOTS.length]]));
+}
+
+// The colours of the endpoints in a saved run: one removed since then takes the first colour the others leave free.
+export function runColors(ids: string[], known: Record<string, string>): Record<string, string> {
   const colors: Record<string, string> = {};
-  const slots = ["var(--lane-1)", "var(--lane-2)", "var(--lane-3)", "var(--lane-ref)"];
-  endpoints.forEach((e, i) => {
-    colors[e.endpoint_id] = slots[i % slots.length] ?? "var(--ink-2)";
+  for (const id of ids) if (known[id]) colors[id] = known[id];
+  ids.forEach((id, i) => {
+    if (!colors[id]) colors[id] = COLOR_SLOTS.find((slot) => !Object.values(colors).includes(slot)) ?? COLOR_SLOTS[i % COLOR_SLOTS.length];
   });
   return colors;
 }
