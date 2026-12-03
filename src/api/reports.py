@@ -16,10 +16,10 @@ from collections.abc import Callable
 from typing import Any
 
 from src.api.questions import (
-    _NUMBER,
     QuestionService,
     _table_text,
     foreign_words,
+    quoted_numbers,
     ungrounded_numbers,
 )
 from src.api.report_data import build_snapshot, scope_label
@@ -204,7 +204,7 @@ class ReportService:
 
         rows = [row for t in tables for row in t["rows"]]
         context = " ".join([request, scope, str(count), template, *(t["title"] for t in tables)])
-        out["number_check"] = {"numbers": len(_NUMBER.findall(report["text"])),
+        out["number_check"] = {"numbers": len(quoted_numbers(report["text"])),
                                "ungrounded": ungrounded_numbers(report["text"], rows, context)}
         out["language_check"] = {"foreign_words": foreign_words(report["text"])}
         return out
@@ -239,7 +239,7 @@ class ReportService:
         metrics = caller.last_metrics.as_dict() if node3.status == "ok" and getattr(caller, "last_metrics", None) else {}
         return {"questions": results, "invoice_count": count,
                 "report": {**node3.to_dict(), "text": text, "metrics": metrics},
-                "number_check": {"numbers": len(_NUMBER.findall(text)),
+                "number_check": {"numbers": len(quoted_numbers(text)),
                                  "ungrounded": ungrounded_numbers(text, rows, context)},
                 "language_check": {"foreign_words": foreign_words(text)},
                 "timings_ms": {"node2": node2_ms, "node3": node3_ms}}

@@ -22,14 +22,16 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SQLITE_SCHEMA = REPO_ROOT / "src/pipeline/sqlite/schema.sql"
 NODE2_PROMPT = REPO_ROOT / "src/pipeline/prompts/node2_text_to_sql_demo.md"
 ANSWER_PROMPT = REPO_ROOT / "src/pipeline/prompts/node3_answer_demo.md"
-NODE2_PROMPT_VERSION = "node2_text_to_sql_demo.v3"
-ANSWER_PROMPT_VERSION = "node3_answer_demo.v1"
+NODE2_PROMPT_VERSION = "node2_text_to_sql_demo.v4"
+ANSWER_PROMPT_VERSION = "node3_answer_demo.v2"
 VIEWS = ("v_invoice_facts", "v_item_facts", "v_tax_facts")  # mirrored from SQLite v2
 # Postgres demo only (src/pipeline/postgres/schema.sql): how and when an invoice entered the demo.
 DEMO_VIEW_COLUMNS = {"v_upload_facts": ("invoice_id", "source", "uploaded_at", "uploaded_date")}
 VIETNAM = timezone(timedelta(hours=7))  # Asia/Ho_Chi_Minh, no daylight saving
 ROW_LIMIT = 200
 ANSWER_TABLE_ROWS = 50
+ANSWER_LIST_ROWS = 5  # the answer prompt lists at most 5 rows and says how many remain
+EMPTY_CELL = "không có"  # how a NULL cell reaches the answer model (an empty cell invited a made-up number)
 NO_DATA_ANSWER = "Không có dữ liệu khớp câu hỏi."
 NODE2_MAX_TOKENS = 256
 ANSWER_MAX_TOKENS = 256
@@ -128,6 +130,11 @@ def check_demo_sql(raw: str) -> str:
             raise SqlCheckError("UNKNOWN_COLUMN", column.sql(dialect="postgres"))
 
     _check_fanout(tree, columns)
+
+    # PostgreSQL sorts NULL first in DESC: "most bought" picked an item whose receipts print no quantity (03/12).
+    for ordered in tree.find_all(exp.Ordered):
+        if ordered.args.get("desc"):
+            ordered.set("nulls_first", False)
 
     limit = tree.args.get("limit")
     current = None
@@ -246,6 +253,13 @@ def _check_fanout(tree: exp.Expression, columns: dict[str, tuple[str, ...]]) -> 
 
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+# "9. Sữa…", "- 2) …": the ordinal of a numbered list line counts lines; it is no figure of the data (03/12, Node 3).
+_LIST_MARKER = re.compile(r"(?m)^(\s*(?:[-*•]\s+)?)\d{1,2}[.)](?=\s)")
+
+
+def quoted_numbers(text: str) -> list[str]:
+    """The number tokens a text quotes, leaving out the ordinals of numbered list lines."""
+    return _NUMBER.findall(_LIST_MARKER.sub(r"\1", text))
 
 
 def _candidates(token: str) -> set[float]:
@@ -262,6 +276,8 @@ def _candidates(token: str) -> set[float]:
 
 def _allowed_numbers(rows: list[list[Any]], question: str) -> set[float]:
     allowed = {float(len(rows))}
+    if len(rows) > ANSWER_LIST_ROWS:  # the answer prompt asks how many rows remain after the first ones
+        allowed.add(float(len(rows) - ANSWER_LIST_ROWS))
     texts = [question]
     for row in rows:
         for cell in row:
@@ -282,7 +298,7 @@ def numbers_are_grounded(answer: str, rows: list[list[Any]], question: str) -> b
     """Every number in ``answer`` equals (within 0.5, i.e. rounding to an integer) a value of the
     result rows, the row count, or a number of the question."""
     allowed = _allowed_numbers(rows, question)
-    for token in _NUMBER.findall(answer):
+    for token in quoted_numbers(answer):
         if not any(abs(c - a) <= 0.5 for c in _candidates(token) for a in allowed):
             return False
     return True
@@ -292,7 +308,7 @@ def _cell_text(value: Any) -> str:
     """75000.0 -> "75000". Replayed 14/11 on vanilla (no speculative decoding, greedy): with "75000.0" in the table
     Qwen2.5-7B-AWQ ended "75.000." with a stray " beğen" (p~0.5 vs 0.39 for end of turn); with "75000" it did not."""
     if value is None:
-        return ""
+        return EMPTY_CELL
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value)
@@ -308,7 +324,7 @@ def _table_text(columns: list[str], rows: list[list[Any]]) -> str:
 def ungrounded_numbers(text: str, rows: list[list[Any]], question: str) -> list[str]:
     """Numbers of ``text`` that match no value of ``rows``, the row count or ``question`` (same rule as the answer check)."""
     allowed = _allowed_numbers(rows, question)
-    return [token for token in _NUMBER.findall(text)
+    return [token for token in quoted_numbers(text)
             if not any(abs(c - a) <= 0.5 for c in _candidates(token) for a in allowed)]
 
 

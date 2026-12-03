@@ -156,6 +156,13 @@ def test_invented_numbers_in_a_request_report_are_reported():
     assert out["number_check"]["ungrounded"] == ["37"]
 
 
+def test_numbered_list_markers_of_a_report_are_not_figures():
+    """03/12 web demo, Node 3 "Tình hình VAT": the 9th item of a numbered list was flagged as an unverified 9."""
+    numbered = "Hai cửa hàng:\n1. NHA SACH CAM PHA: 75000 đ\n9. MINIMART ANAN: 42000 đ"
+    out = service(SnapshotStore()).run_request(REQUEST, 2, replies(PLAN, numbered))
+    assert out["number_check"] == {"numbers": 2, "ungrounded": []}
+
+
 def test_no_model_call_when_the_scope_has_no_invoice():
     caller = replies(PLAN, REPORT)
     out = service(SnapshotStore(empty=True)).run_request(REQUEST, None, caller)
