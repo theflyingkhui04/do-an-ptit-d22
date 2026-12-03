@@ -207,7 +207,7 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
   }, [show]);
 
   const list = endpoints ?? [];
-  const kept = (id: PageId, node: ReactNode) => opened.includes(id) && <div hidden={page !== id}>{node}</div>;
+  const kept = (id: PageId, node: ReactNode) => opened.includes(id) && <div hidden={page !== id} className="grid min-w-0 gap-5">{node}</div>;
   const running = list.filter((e) => e.status === "ok").length;
   const current = pages.find((p) => p.id === page);
   const groups = [...new Set(pages.map((p) => p.group))];

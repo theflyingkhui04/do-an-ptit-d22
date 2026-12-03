@@ -732,6 +732,14 @@ describe("layout on every screen size", () => {
     expect(screen.getByRole("group", { name: "Chọn LLM" }).parentElement).toContainElement(run);
   });
 
+  it("keeps the title and the panels of a page apart", async () => {
+    open("node2", fakeApi());
+    await screen.findByRole("heading", { level: 1, name: "Truy vấn SQL" });
+    const page = document.querySelector("main > div:not([hidden])")!;
+    expect(page).toHaveClass("grid", "gap-5");
+    expect(page.querySelector("h1")).not.toBeNull();
+  });
+
   it("shows the benchmark metric tabs two by two on phones", async () => {
     open("result", fakeApi({ benches: vi.fn(async () => ({ runs: [speedRun()] })) }));
     const tabs = await screen.findByRole("tablist", { name: "Chỉ số hiệu năng" });
