@@ -301,6 +301,7 @@ export interface BenchConfig {
   loads?: number[];
   requests?: number;
   repeats?: number;
+  warmup?: number;
 }
 
 export interface BenchRun {

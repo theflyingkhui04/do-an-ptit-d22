@@ -772,7 +772,7 @@ describe("benchmark page", () => {
     expect(screen.queryByText("Đo trực tiếp")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Bắt đầu đo" }));
-    expect(api.startBench).toHaveBeenCalledWith({ kind: "speed", endpoint_ids: [BASE, FAST], workload: "W1", loads: [1, 8], requests: 8, repeats: 1 });
+    expect(api.startBench).toHaveBeenCalledWith({ kind: "speed", endpoint_ids: [BASE, FAST], workload: "W1", loads: [1, 8, 32], requests: 8, repeats: 1, warmup: 3 });
     expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
 
     await act(async () => finish(speedRun()));
@@ -790,12 +790,62 @@ describe("benchmark page", () => {
     expect(within(screen.getByRole("group", { name: "Concurrency 8" })).getByText("Nhanh hơn 1,14×")).toBeInTheDocument();
   });
 
+  // the history's date of a run, in the reader's time zone
+  const dateOf = (run: BenchRun) => {
+    const d = new Date(run.created_at);
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${two(d.getDate())}/${two(d.getMonth() + 1)} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  };
+  const historyRows = async () => within(await screen.findByRole("region", { name: "Lịch sử đánh giá" })).findAllByRole("button");
+
+  it("shows no result until a run is measured or picked, and dates the one picked from the history", async () => {
+    open("result", fakeApi({ benches: vi.fn(async () => ({ runs: [speedRun()] })) }));
+    const user = userEvent.setup();
+    const [row] = await historyRows();
+    expect(screen.getByText("Chưa đo")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Concurrency 8" })).toBeNull();
+    expect(row).toHaveAttribute("aria-current", "false");
+    expect(screen.getByRole("radio", { name: "Trên lần đo này" })).toHaveAttribute("aria-checked", "true");
+
+    await user.click(row);
+    expect(screen.getByRole("group", { name: "Concurrency 8" })).toBeInTheDocument();
+    expect(screen.queryByText("Chưa đo")).toBeNull();
+    expect(row).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("radio", { name: `Lần đo ${dateOf(speedRun())}` })).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("radio", { name: "Trên lần đo này" })).toBeNull();
+  });
+
+  it("keeps the campaign numbers one click away when nothing was measured", async () => {
+    open("result", fakeApi());
+    const user = userEvent.setup();
+    expect(await screen.findByText("Chưa đo")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Trên lý thuyết" }));
+    expect(screen.queryByText("Chưa đo")).toBeNull();
+    expect(screen.getByRole("table", { name: /Hệ số tăng tốc/ })).toBeInTheDocument();
+  });
+
+  it("measures the same concurrency levels as the CLI: 1, 8, 32 in quick mode and all six in full mode", async () => {
+    const api = fakeApi();
+    open("result", api);
+    const user = userEvent.setup();
+    const levels = await screen.findByLabelText("Mức concurrency");
+    expect([...levels.children].map((x) => x.textContent)).toEqual(["1", "8", "32"]);
+    await user.click(screen.getByRole("radio", { name: "Đầy đủ" }));
+    expect([...levels.children].map((x) => x.textContent)).toEqual(["1", "2", "4", "8", "16", "32"]);
+    await user.click(screen.getByRole("button", { name: "Bắt đầu đo" }));
+    expect(api.startBench).toHaveBeenCalledWith({ kind: "speed", endpoint_ids: [BASE, FAST], workload: "W1", loads: [1, 2, 4, 8, 16, 32], requests: 8, repeats: 1, warmup: 3 });
+  });
+
+  it("counts every request of a saved run in the history", async () => {
+    open("result", fakeApi({ benches: vi.fn(async () => ({ runs: [speedRun({ progress: { done: 96, total: 96 } })] })) }));
+    const [row] = await historyRows();
+    expect(row).toHaveTextContent("2 endpoint · 96 request");
+  });
+
   it("leaves the old single-invoice runs out of the results and the history", async () => {
     const chain = { ...speedRun(), run_id: "bn_0000000000ff", kind: "chain", config: { kind: "chain", endpoint_ids: [BASE, FAST] }, result: { kind: "chain", endpoints: [] } } as unknown as BenchRun;
     open("result", fakeApi({ benches: vi.fn(async () => ({ runs: [chain, speedRun()] })) }));
-    expect(await screen.findByRole("group", { name: "Concurrency 8" })).toBeInTheDocument();
-    const history = screen.getByRole("region", { name: "Lịch sử đánh giá" });
-    expect(within(history).getAllByRole("button")).toHaveLength(1);
+    expect(await historyRows()).toHaveLength(1);
   });
 
   it("does not follow a single-invoice run that is still marked as running", async () => {
@@ -812,10 +862,12 @@ describe("benchmark page", () => {
     const renamed: Record<string, [string, string]> = { [BASE]: ["ep_gone0001", "qwen2.5-7b-vanilla"], [FAST]: ["ep_gone0002", "qwen2.5-7b-adaptive"] };
     const old = { ...run, result: { ...run.result, baseline: "ep_gone0001", cells: (run.result as SpeedResult).cells.map((c) => ({ ...c, endpoint_id: renamed[c.endpoint_id][0], name: renamed[c.endpoint_id][1] })) } } as BenchRun;
     open("result", fakeApi({ benches: vi.fn(async () => ({ runs: [old] })) }));
+    await userEvent.setup().click((await historyRows())[0]);
     const picker = (await screen.findByLabelText("Đối chiếu với")).parentElement!;
     expect(picker.querySelector("i")!.style.background).toBe("var(--lane-1)");
     const light = screen.getByRole("group", { name: "Concurrency 1" });
     expect([...light.querySelectorAll("i")].map((dot) => dot.style.background)).toEqual(["var(--lane-1)", "var(--lane-2)"]);
+    expect(within(light).getByText("qwen2.5-7b-adaptive")).not.toHaveClass("truncate"); // two long names must not look the same
   });
 });
 
@@ -964,6 +1016,8 @@ describe("layout on every screen size", () => {
 
   it("shows the benchmark metric tabs two by two on phones", async () => {
     open("result", fakeApi({ benches: vi.fn(async () => ({ runs: [speedRun()] })) }));
+    const history = await screen.findByRole("region", { name: "Lịch sử đánh giá" });
+    await userEvent.setup().click(await within(history).findByRole("button"));
     const tabs = await screen.findByRole("tablist", { name: "Chỉ số hiệu năng" });
     expect(tabs).toHaveClass("grid", "grid-cols-2", "sm:flex");
   });

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Play } from "lucide-react";
+import { ChevronRight, Gauge, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { LineChart, type Series } from "@/components/charts";
@@ -32,10 +32,10 @@ type Workload = "W1" | "W2" | "W3";
 type PresetKey = "quick" | "full";
 type MetricKey = "tpot" | "ttft" | "latency" | "throughput";
 
-const PRESETS: Record<PresetKey, { requests: number; loads: number[]; repeats: number }> = {
-  quick: { requests: 8, loads: [1, 8], repeats: 1 },
-  full: { requests: 32, loads: [1, 2, 4, 8, 16, 32], repeats: 3 },
-};
+// The concurrency levels of `flexsds benchmark --mode fast|full`, with fewer requests so that a run takes minutes
+// (the API sends at least as many requests as simultaneous users).
+const LEVELS: Record<PresetKey, number[]> = { quick: [1, 8, 32], full: [1, 2, 4, 8, 16, 32] };
+const REQUESTS = { requests: 8, repeats: 1, warmup: 3 };
 const FINAL = ["done", "failed", "interrupted"];
 // runs of the former single-invoice mode may still be saved
 const speedRuns = (runs: BenchRun[]) => runs.filter((r) => r.kind === "speed");
@@ -137,7 +137,7 @@ function SpeedLive({ result, colors: known }: { result: SpeedResult; colors: Rec
       </div>
 
       {result.loads.length <= 3 ? (
-        <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))]">
+        <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
           {result.loads.map((load) => {
             const max = Math.max(1, ...ids.map((id) => value(id, load) ?? 0));
             const base = referenceId ? value(referenceId, load) : null;
@@ -151,7 +151,7 @@ function SpeedLive({ result, colors: known }: { result: SpeedResult; colors: Rec
                     <div key={id} className="grid grid-cols-[minmax(0,8.5em)_minmax(0,1fr)_auto] items-center gap-2.5 text-[13px]">
                       <span className="flex min-w-0 items-center gap-1.5 font-semibold" title={names[id]}>
                         <Dot color={colors[id] ?? "var(--ink-2)"} />
-                        <span className="truncate">{names[id]}</span>
+                        <span className="min-w-0 leading-tight [overflow-wrap:anywhere]">{names[id]}</span>
                       </span>
                       <span className="h-3.5 overflow-hidden rounded bg-sunken">
                         <span className="block h-full rounded" style={{ width: `${v === null ? 0 : Math.max(2, (v / max) * 100)}%`, background: colors[id] ?? "var(--ink-2)" }} />
@@ -324,11 +324,10 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
   const byId = new Map(endpoints.map((e) => [e.endpoint_id, e]));
   const ids = selected.filter((id) => byId.get(id)?.status !== "down").slice(0, 6);
   const models = new Set(endpoints.filter((e) => ids.includes(e.endpoint_id)).map(baseModel));
-  const p = PRESETS[preset];
 
   async function start() {
     setError(null);
-    const config: BenchConfig = { kind: "speed", endpoint_ids: ids, workload, loads: p.loads, requests: p.requests, repeats: p.repeats };
+    const config: BenchConfig = { kind: "speed", endpoint_ids: ids, workload, loads: LEVELS[preset], ...REQUESTS };
     try {
       const { run_id } = await api.startBench(config);
       setCurrent({ run_id, kind: config.kind, status: "queued", config, progress: {}, result: {}, error: null, created_at: new Date().toISOString() });
@@ -338,8 +337,8 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
     }
   }
 
-  const shown = runs.find((r) => r.run_id === shownId) ?? (current?.run_id === shownId ? current : null) ?? runs[0] ?? null;
-  const showOfficial = official || !shown;
+  // a run is shown once it was measured here or picked from the history, never by itself
+  const shown = shownId === null ? null : (runs.find((r) => r.run_id === shownId) ?? (current?.run_id === shownId ? current : null));
 
   let body: ReactNode = null;
   if (running) {
@@ -362,7 +361,7 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
         </p>
       </div>
     );
-  } else if (showOfficial) {
+  } else if (official) {
     body = <SpeedOfficial workload={workload} />;
   } else if (shown) {
     if (shown.status === "failed") body = <Notice tone="bad">{shown.error}</Notice>;
@@ -370,10 +369,17 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
     else if (shown.result.kind === "speed") {
       body = <SpeedLive key={shown.run_id} result={shown.result} colors={colors} />;
     }
+  } else {
+    body = (
+      <div className="grid justify-items-center gap-2 rounded-xl border border-dashed border-line px-4 py-9 text-ink-3">
+        <Gauge aria-hidden className="size-7" strokeWidth={1.6} />
+        <b className="text-ink-2">{t.notMeasured}</b>
+      </div>
+    );
   }
 
   const speedViews: [string, string][] = [
-    ...(shown ? [["live", t.liveRunTab] as [string, string]] : []),
+    ["live", shown && shown.run_id !== current?.run_id ? t.pastRunTab(when(shown.created_at)) : t.liveRunTab],
     ["official", t.officialM305],
   ];
 
@@ -398,6 +404,12 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
               <span className="text-[13px] text-ink-3">{t.presetLabel}</span>
               <Segmented label={t.presetAria} value={preset} onChange={setPreset} options={[["quick", t.presetQuick], ["full", t.presetFull]]} />
             </span>
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="text-[13px] text-ink-3">{t.colConcurrency}</span>
+              <span aria-label={t.levelsAria} className="inline-flex flex-wrap gap-1">
+                {LEVELS[preset].map((level) => <b key={level} className="num min-w-7 rounded-md border border-line bg-sunken px-1.5 text-center text-[12.5px] font-semibold">{level}</b>)}
+              </span>
+            </span>
           </div>
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
             <span className="text-[13px] text-ink-3">{t.selectLlm}</span>
@@ -420,7 +432,7 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
           <h2 className="text-[15px] font-bold">{running ? t.runningHeading : t.resultsHeading}</h2>
           {!running && (
             <span className="ml-auto">
-              <Segmented label={t.viewAria} value={showOfficial ? "official" : "live"} onChange={(v) => setOfficial(v === "official")} options={speedViews} />
+              <Segmented label={t.viewAria} value={official ? "official" : "live"} onChange={(v) => setOfficial(v === "official")} options={speedViews} />
             </span>
           )}
         </div>
@@ -438,8 +450,8 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
                 <button
                   type="button"
                   onClick={() => { setShownId(r.run_id); setOfficial(false); }}
-                  aria-current={!showOfficial && shown?.run_id === r.run_id}
-                  className={cx("grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 px-[18px] py-2.5 text-left hover:bg-sunken sm:grid-cols-[auto_minmax(0,1fr)_auto]", !showOfficial && shown?.run_id === r.run_id && "bg-sunken")}
+                  aria-current={!official && shown?.run_id === r.run_id}
+                  className={cx("grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 px-[18px] py-2.5 text-left hover:bg-sunken sm:grid-cols-[auto_minmax(0,1fr)_auto]", !official && shown?.run_id === r.run_id && "bg-sunken")}
                 >
                   <Pill tone={r.status === "done" ? "good" : r.status === "failed" ? "bad" : r.status === "interrupted" ? "warn" : "idle"}>
                     {t.runStatusLabels[r.status] ?? r.status}
@@ -449,7 +461,7 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
                       {t.workloadNames[(r.config.workload ?? "W1") as Workload]} · C={(r.config.loads ?? []).join(", ")}
                     </b>
                     <small className="text-[12.5px] text-ink-3">
-                      {r.config.endpoint_ids.length} {t.endpointsUnit} · {r.config.requests ?? 8} {t.requestsUnit}
+                      {r.config.endpoint_ids.length} {t.endpointsUnit}{r.progress.total ? ` · ${r.progress.total} ${t.requestsUnit}` : ""}
                     </small>
                   </span>
                   <span className="col-start-2 text-[12.5px] text-ink-3 sm:col-start-auto">{when(r.created_at)}</span>
