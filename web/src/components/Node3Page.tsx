@@ -1,7 +1,7 @@
 "use client";
 
 import { Database, Play } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { BarChart } from "@/components/charts";
 import type { PageId } from "@/components/Console";
@@ -108,14 +108,21 @@ function ReportText({ text, ungrounded }: { text: string; ungrounded: string[] }
       ? <mark key={j} title={t.ungroundedTooltip} className="rounded bg-warn-tint px-0.5 font-semibold text-warn">{part}</mark>
       : part))
     : line);
+  // **bold** in the model's Markdown (no space just inside the stars, so "2 ** 3 ** 4" stays as it is);
+  // the numbers to check are marked inside and outside it
+  const rich = (line: string): ReactNode => line.split(/(\*\*\S(?:[^*]*\S)?\*\*)/).map((part, i) => (
+    part.startsWith("**") && part.endsWith("**") && part.length > 4
+      ? <strong key={i}>{marked(part.slice(2, -2))}</strong>
+      : <Fragment key={i}>{marked(part)}</Fragment>
+  ));
   return (
     <div className="grid max-w-[68ch] gap-2.5 text-[15px] leading-relaxed">
       {text.split(/\n+/).filter((p) => p.trim()).map((p, i) => {
         // the model writes Markdown headings ("### Phân tích theo cửa hàng:"): show the words as a heading, not the marks
         const heading = /^#{1,6}\s+(.+?):?\s*$/.exec(p);
         return heading
-          ? <h4 key={i} className="mt-1 text-[15px] font-bold">{marked(heading[1])}</h4>
-          : <p key={i}>{marked(p)}</p>;
+          ? <h4 key={i} className="mt-1 text-[15px] font-bold">{rich(heading[1])}</h4>
+          : <p key={i}>{rich(p)}</p>;
       })}
     </div>
   );

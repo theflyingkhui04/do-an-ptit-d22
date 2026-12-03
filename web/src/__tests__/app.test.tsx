@@ -724,6 +724,38 @@ describe("layout on every screen size", () => {
     expect(within(totals).getAllByText("VND").length).toBeGreaterThan(0);
   });
 
+  it("shows **bold** words of a Node 3 report as bold, headings included, and still marks unchecked numbers", async () => {
+    const report = vi.fn(async (endpointId: string) => ({
+      ...REPORT,
+      report: { ...REPORT.report, text: "1. **Tổng số hóa đơn và tổng tiền**:\n- **Tổng tiền: 12.345 đồng**, tổng 3.912.548 đồng\n### **Nhận xét**:" },
+      number_check: { numbers: 2, ungrounded: ["12.345"] },
+      endpoint: { endpoint_id: endpointId, name: endpointId === BASE ? "vanilla" : "adaptive" },
+    }));
+    open("node3", fakeApi({ report }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Chi tiêu gần đây" }));
+    const [bold] = await screen.findAllByText("Tổng số hóa đơn và tổng tiền");
+    expect(bold.tagName).toBe("STRONG");
+    expect(screen.queryByText(/\*\*/)).toBeNull();
+    expect((await screen.findAllByRole("heading", { name: "Nhận xét" }))[0]).toBeInTheDocument();
+    const [mark] = screen.getAllByText("12.345");
+    expect(mark.tagName).toBe("MARK");
+    expect(mark.closest("strong")).not.toBeNull();
+  });
+
+  it("leaves stray asterisks of a report alone", async () => {
+    const report = vi.fn(async (endpointId: string) => ({
+      ...REPORT,
+      report: { ...REPORT.report, text: "Công thức 2 ** 3 ** 4 giữ nguyên" },
+      endpoint: { endpoint_id: endpointId, name: endpointId === BASE ? "vanilla" : "adaptive" },
+    }));
+    open("node3", fakeApi({ report }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Chi tiêu gần đây" }));
+    const [line] = await screen.findAllByText("Công thức 2 ** 3 ** 4 giữ nguyên");
+    expect(line.querySelector("strong")).toBeNull();
+  });
+
   it("shows whole sample names and the run button beside the endpoint choice in Node 1", async () => {
     open("node1", fakeApi());
     const sample = await screen.findByRole("button", { name: /MINIMART ANAN, 10\/08\/2020/ });
