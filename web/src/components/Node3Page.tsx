@@ -1,7 +1,7 @@
 "use client";
 
 import { Database, Play } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { BarChart } from "@/components/charts";
 import type { PageId } from "@/components/Console";
@@ -276,7 +276,12 @@ function DataDrawer({ result, onClose }: { result?: ReportResult; onClose: () =>
   );
 }
 
-export default function Node3Page({ api, endpoints, go }: { api: Api; endpoints: Endpoint[]; go: (page: PageId) => void }) {
+export default function Node3Page({ api, endpoints, go, onBusy }: {
+  api: Api;
+  endpoints: Endpoint[];
+  go: (page: PageId) => void;
+  onBusy?: (busy: boolean) => void;
+}) {
   const { t } = useI18n();
   const [selected, setSelected] = useState<string[]>(() => defaultTarget(endpoints));
   const [request, setRequest] = useState("");
@@ -287,6 +292,7 @@ export default function Node3Page({ api, endpoints, go }: { api: Api; endpoints:
   const [showData, setShowData] = useState(false);
   const latest = useRef(0);
   const busy = round !== null && round.order.some((id) => !round.answers[id].result && !round.answers[id].error);
+  useEffect(() => onBusy?.(busy), [busy, onBusy]); // the sidebar marks pages with running work
   const now = useNow(busy);
 
   const scopes: [number | null, string, string][] = [

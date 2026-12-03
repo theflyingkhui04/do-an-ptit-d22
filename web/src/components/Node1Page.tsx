@@ -218,11 +218,12 @@ function SavedInvoices({ api, refresh }: { api: Api; refresh: number }) {
 
 type StepState = "wait" | "run" | "ok" | "err";
 
-export default function Node1Page({ api, endpoints, pollMs, go }: {
+export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
   api: Api;
   endpoints: Endpoint[];
   pollMs: number;
   go: (page: PageId) => void;
+  onBusy?: (busy: boolean) => void;
 }) {
   const { lang, t } = useI18n();
   const [file, setFile] = useState<File | null>(null);
@@ -232,6 +233,7 @@ export default function Node1Page({ api, endpoints, pollMs, go }: {
   const [refChoice, setRefChoice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => onBusy?.(busy), [busy, onBusy]); // the sidebar marks pages with running work
   const [dragging, setDragging] = useState(false);
   const [view, setView] = useState<"key" | "all">("key");
   const [tab, setTab] = useState<"info" | "json">("info");

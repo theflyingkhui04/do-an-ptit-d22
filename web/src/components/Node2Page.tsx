@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight, DatabaseZap, Play, ShieldCheck } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { PageId } from "@/components/Console";
 import {
@@ -252,7 +252,12 @@ function ViewsDrawer({ onClose }: { onClose: () => void }) {
   );
 }
 
-export default function Node2Page({ api, endpoints, go }: { api: Api; endpoints: Endpoint[]; go: (page: PageId) => void }) {
+export default function Node2Page({ api, endpoints, go, onBusy }: {
+  api: Api;
+  endpoints: Endpoint[];
+  go: (page: PageId) => void;
+  onBusy?: (busy: boolean) => void;
+}) {
   const { lang, t } = useI18n();
   const [selected, setSelected] = useState<string[]>(() => defaultTarget(endpoints));
   const [question, setQuestion] = useState("");
@@ -261,6 +266,7 @@ export default function Node2Page({ api, endpoints, go }: { api: Api; endpoints:
   const [views, setViews] = useState(false);
   const latest = useRef(0);
   const busy = round !== null && round.order.some((id) => !round.answers[id].result && !round.answers[id].error);
+  useEffect(() => onBusy?.(busy), [busy, onBusy]); // the sidebar marks pages with running work
   const now = useNow(busy);
 
   const colors = endpointColors(endpoints);

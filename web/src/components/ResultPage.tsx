@@ -445,7 +445,13 @@ function ChainDetail({ row, onClose }: { row: ChainRow; onClose: () => void }) {
   );
 }
 
-export default function ResultPage({ api, endpoints, pollMs, go }: { api: Api; endpoints: Endpoint[]; pollMs: number; go: (page: PageId) => void }) {
+export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
+  api: Api;
+  endpoints: Endpoint[];
+  pollMs: number;
+  go: (page: PageId) => void;
+  onBusy?: (busy: boolean) => void;
+}) {
   const { t } = useI18n();
   const [mode, setMode] = useState<Mode>("speed");
   const [selected, setSelected] = useState<string[]>(() => defaultTarget(endpoints, 6));
@@ -461,6 +467,7 @@ export default function ResultPage({ api, endpoints, pollMs, go }: { api: Api; e
   const alive = useRef(true);
   const colors = endpointColors(endpoints);
   const running = current !== null && !FINAL.includes(current.status);
+  useEffect(() => onBusy?.(running), [running, onBusy]); // the sidebar marks pages with running work
   const now = useNow(running);
 
   const poll = useCallback(

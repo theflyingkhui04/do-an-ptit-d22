@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, ChevronRight, Gauge, LogOut, PanelLeftClose, PanelLeftOpen, Plus, Server } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 
 import AddEndpointDrawer from "@/components/AddEndpointDrawer";
 import EndpointsPage from "@/components/EndpointsPage";
@@ -29,6 +29,31 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const PRESET_KEY = process.env.NEXT_PUBLIC_ACCESS_KEY || null;
 const RAIL_KEY = "flexsds.railCollapsed"; // this browser's choice of a collapsed sidebar
 const NAV_ID = "console-nav";
+
+type Work = "run" | "done";
+type Nav = { page: PageId | null; opened: PageId[]; work: Partial<Record<PageId, Work>> };
+type NavAction = { type: "show"; page: PageId } | { type: "busy"; page: PageId; running: boolean };
+
+// A page is built the first time it is opened and kept (hidden) afterwards, so work started on it (a Node 1 job,
+// a question, a report, a GPU wake-up check) carries on while another page is open. Work that ends on a page
+// you are not looking at leaves a "new result" mark until that page is opened.
+function navigate(state: Nav, action: NavAction): Nav {
+  const work = { ...state.work };
+  if (action.type === "show") {
+    if (work[action.page] === "done") delete work[action.page];
+    const opened = state.opened.includes(action.page) ? state.opened : [...state.opened, action.page];
+    return { page: action.page, opened, work };
+  }
+  if (action.running) {
+    if (work[action.page] === "run") return state;
+    work[action.page] = "run";
+  } else {
+    if (work[action.page] !== "run") return state;
+    if (state.page === action.page) delete work[action.page];
+    else work[action.page] = "done";
+  }
+  return { ...state, work };
+}
 
 function pageFromHash(): PageId | null {
   const id = window.location.hash.replace(/^#/, "");
@@ -92,14 +117,15 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
   const { t } = useI18n();
   const [endpoints, setEndpoints] = useState<Endpoint[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [page, setPage] = useState<PageId | null>(null);
-  // A page is built the first time it is opened and kept (hidden) afterwards, so work started on it (a Node 1 job,
-  // a question, a report, a GPU wake-up check) carries on while another page is open.
-  const [opened, setOpened] = useState<PageId[]>([]);
-  const show = useCallback((next: PageId) => {
-    setPage(next);
-    setOpened((list) => (list.includes(next) ? list : [...list, next]));
-  }, []);
+  const [{ page, opened, work }, dispatch] = useReducer(navigate, { page: null, opened: [], work: {} });
+  const show = useCallback((next: PageId) => dispatch({ type: "show", page: next }), []);
+  const onBusy = useMemo(
+    () =>
+      Object.fromEntries(
+        PAGE_IDS.map((id) => [id, (running: boolean) => dispatch({ type: "busy", page: id, running })]),
+      ) as Record<PageId, (running: boolean) => void>,
+    [],
+  );
   const [adding, setAdding] = useState(false);
   const [checking, setChecking] = useState(0);
 
@@ -195,7 +221,7 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
                   key={p.id}
                   href={`#${p.id}`}
                   aria-current={page === p.id ? "page" : undefined}
-                  title={p.label}
+                  title={work[p.id] && page !== p.id ? `${p.label} · ${work[p.id] === "run" ? t.pageRunning : t.pageHasResult}` : p.label}
                   onClick={(event) => {
                     event.preventDefault();
                     go(p.id);
@@ -222,9 +248,21 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
                     <Server aria-hidden className="size-5 shrink-0" />
                   )}
                   <span className={cx("md:sr-only", full("wide:not-sr-only"))}>{p.label}</span>
+                  {work[p.id] && page !== p.id && (
+                    <span
+                      className={cx(
+                        "size-2.5 shrink-0 rounded-full ring-2 ring-rail",
+                        work[p.id] === "run" ? "bg-[#f0b44f] motion-safe:animate-pulse" : "bg-[#45c25f]",
+                        "ml-1.5 md:absolute md:left-2 md:top-1 md:ml-0",
+                        full("wide:static wide:ml-auto"),
+                      )}
+                    >
+                      <span className="sr-only">{work[p.id] === "run" ? t.pageRunning : t.pageHasResult}</span>
+                    </span>
+                  )}
                   {p.id === "endpoints" && endpoints && (
                     <>
-                      <span className={cx("ml-auto hidden rounded-md border border-[#2c3a48] px-1.5 text-[11.5px] text-[#8796a5]", full("wide:inline"))}>{list.length}</span>
+                      <span className={cx(work.endpoints && page !== "endpoints" ? "ml-2" : "ml-auto", "hidden rounded-md border border-[#2c3a48] px-1.5 text-[11.5px] text-[#8796a5]", full("wide:inline"))}>{list.length}</span>
                       {list.length > 0 && (
                         <span aria-hidden className={cx("absolute right-1 top-0.5 hidden min-w-4 rounded-full bg-[#3a4a5a] px-1 text-center text-[10.5px] leading-4 text-white md:block", full("wide:hidden"))}>
                           {list.length}
@@ -302,11 +340,11 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
           )}
           {endpoints && (
             <>
-              {kept("endpoints", <EndpointsPage api={api} endpoints={list} onChange={reload} onAdd={() => setAdding(true)} onCheckingChange={setChecking} />)}
-              {kept("node1", <Node1Page api={api} endpoints={list} pollMs={pollMs} go={go} />)}
-              {kept("node2", <Node2Page api={api} endpoints={list} go={go} />)}
-              {kept("node3", <Node3Page api={api} endpoints={list} go={go} />)}
-              {kept("result", <ResultPage api={api} endpoints={list} pollMs={pollMs} go={go} />)}
+              {kept("endpoints", <EndpointsPage api={api} endpoints={list} onChange={reload} onAdd={() => setAdding(true)} onCheckingChange={setChecking} onBusy={onBusy.endpoints} />)}
+              {kept("node1", <Node1Page api={api} endpoints={list} pollMs={pollMs} go={go} onBusy={onBusy.node1} />)}
+              {kept("node2", <Node2Page api={api} endpoints={list} go={go} onBusy={onBusy.node2} />)}
+              {kept("node3", <Node3Page api={api} endpoints={list} go={go} onBusy={onBusy.node3} />)}
+              {kept("result", <ResultPage api={api} endpoints={list} pollMs={pollMs} go={go} onBusy={onBusy.result} />)}
             </>
           )}
         </main>

@@ -119,6 +119,21 @@ describe("work keeps running on other pages", () => {
     expect((await screen.findAllByText(question().answer!))[0]).toBeVisible();
   });
 
+  it("marks a page that is running, then one whose new result is not seen yet", async () => {
+    const pending: ((result: QuestionResult) => void)[] = [];
+    open("node2", fakeApi({ ask: vi.fn(() => new Promise<QuestionResult>((resolve) => pending.push(resolve))) }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^Q1/ }));
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0));
+
+    await user.click(navLink(/Trích xuất hóa đơn/));
+    expect(navLink(/Truy vấn SQL/)).toHaveAccessibleName(/đang chạy/);
+    act(() => pending.forEach((resolve) => resolve(question())));
+    await waitFor(() => expect(navLink(/Truy vấn SQL/)).toHaveAccessibleName(/có kết quả mới/));
+    await user.click(navLink(/Truy vấn SQL/));
+    expect(navLink(/Truy vấn SQL/)).not.toHaveAccessibleName(/có kết quả mới|đang chạy/);
+  });
+
   it("keeps following a Node 1 job while another page is open", async () => {
     const queued: Job = { ...doneJob(), status: "node1", invoice_id: null, result: {} };
     let release!: () => void;

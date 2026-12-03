@@ -110,12 +110,13 @@ function StatusCell({ endpoint: e, checkingFor, waking, outcome, now }: {
   );
 }
 
-export default function EndpointsPage({ api, endpoints, onChange, onAdd, onCheckingChange }: {
+export default function EndpointsPage({ api, endpoints, onChange, onAdd, onCheckingChange, onBusy }: {
   api: Api;
   endpoints: Endpoint[];
   onChange: () => Promise<unknown>;
   onAdd: () => void;
   onCheckingChange?: (count: number) => void;
+  onBusy?: (busy: boolean) => void;
 }) {
   const { t } = useI18n();
   const [checking, setChecking] = useState<Record<string, number>>({});
@@ -134,6 +135,7 @@ export default function EndpointsPage({ api, endpoints, onChange, onAdd, onCheck
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const running = Object.keys(checking).length;
+  useEffect(() => onBusy?.(running > 0), [running, onBusy]); // the sidebar marks pages with running work
   const now = useNow(true, running > 0 ? 1000 : 30_000);
 
   useEffect(() => {
