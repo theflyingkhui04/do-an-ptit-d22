@@ -1,7 +1,7 @@
 "use client";
 
-import { Activity, ChevronRight, Gauge, LogOut, Plus, Server } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Activity, ChevronRight, Gauge, LogOut, PanelLeftClose, PanelLeftOpen, Plus, Server } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import AddEndpointDrawer from "@/components/AddEndpointDrawer";
 import EndpointsPage from "@/components/EndpointsPage";
@@ -27,6 +27,8 @@ interface Props {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const PRESET_KEY = process.env.NEXT_PUBLIC_ACCESS_KEY || null;
+const RAIL_KEY = "flexsds.railCollapsed"; // this browser's choice of a collapsed sidebar
+const NAV_ID = "console-nav";
 
 function pageFromHash(): PageId | null {
   const id = window.location.hash.replace(/^#/, "");
@@ -91,6 +93,13 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
   const [endpoints, setEndpoints] = useState<Endpoint[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [page, setPage] = useState<PageId | null>(null);
+  // A page is built the first time it is opened and kept (hidden) afterwards, so work started on it (a Node 1 job,
+  // a question, a report, a GPU wake-up check) carries on while another page is open.
+  const [opened, setOpened] = useState<PageId[]>([]);
+  const show = useCallback((next: PageId) => {
+    setPage(next);
+    setOpened((list) => (list.includes(next) ? list : [...list, next]));
+  }, []);
   const [adding, setAdding] = useState(false);
   const [checking, setChecking] = useState(0);
 
@@ -120,43 +129,67 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
       ({ endpoints: list }) => {
         if (!alive) return;
         setEndpoints(list);
-        setPage(pageFromHash() ?? (list.length > 0 ? "node1" : "endpoints"));
+        show(pageFromHash() ?? (list.length > 0 ? "node1" : "endpoints"));
       },
       (exc) => alive && setLoadError((exc as Error).message),
     );
     const onHash = () => {
       const next = pageFromHash();
-      if (next) setPage(next);
+      if (next) show(next);
     };
     window.addEventListener("hashchange", onHash);
     return () => {
       alive = false;
       window.removeEventListener("hashchange", onHash);
     };
-  }, [api]);
+  }, [api, show]);
+
+  // The full sidebar (wide screens) can be collapsed to the icon rail; this browser remembers the choice.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    try {
+      // read after mount, like the saved key and language, so the server render and hydration agree
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCollapsed(window.localStorage.getItem(RAIL_KEY) === "1");
+    } catch {
+      /* storage blocked: start open */
+    }
+  }, []);
+  const toggleRail = useCallback(() => {
+    setCollapsed((was) => {
+      try {
+        window.localStorage.setItem(RAIL_KEY, was ? "0" : "1");
+      } catch {
+        /* storage blocked: the choice lasts until reload */
+      }
+      return !was;
+    });
+  }, []);
+  const full = (classes: string) => (collapsed ? "" : classes); // wide-screen classes of the open sidebar
 
   const go = useCallback((next: PageId) => {
-    setPage(next);
+    show(next);
     if (window.location.hash !== `#${next}`) window.history.replaceState(null, "", `#${next}`);
     window.scrollTo?.({ top: 0 });
-  }, []);
+  }, [show]);
 
   const list = endpoints ?? [];
+  const kept = (id: PageId, node: ReactNode) => opened.includes(id) && <div hidden={page !== id}>{node}</div>;
   const running = list.filter((e) => e.status === "ok").length;
   const current = pages.find((p) => p.id === page);
   const groups = [...new Set(pages.map((p) => p.group))];
 
   return (
-    <div className="min-h-screen text-[14.5px] leading-[1.55] md:grid md:grid-cols-[68px_minmax(0,1fr)] md:bg-[linear-gradient(to_right,var(--rail)_68px,transparent_68px)] wide:grid-cols-[248px_minmax(0,1fr)] wide:bg-[linear-gradient(to_right,var(--rail)_248px,transparent_248px)]">
-      <nav aria-label={t.navLabel} className="flex items-center gap-3 overflow-x-auto bg-rail px-3 py-2.5 text-rail-ink md:sticky md:top-0 md:h-screen md:flex-col md:items-stretch md:gap-5 md:overflow-x-visible md:overflow-y-auto md:px-2.5 md:py-[18px] wide:px-3">
-        <div className="flex shrink-0 items-center gap-2.5 md:justify-center wide:justify-start wide:px-2">
+    <div className={cx("min-h-screen text-[14.5px] leading-[1.55] md:grid md:grid-cols-[68px_minmax(0,1fr)] md:bg-[linear-gradient(to_right,var(--rail)_68px,transparent_68px)]", full("wide:grid-cols-[248px_minmax(0,1fr)] wide:bg-[linear-gradient(to_right,var(--rail)_248px,transparent_248px)]"))}>
+      <nav id={NAV_ID} aria-label={t.navLabel} className={cx("flex items-center gap-3 overflow-x-auto bg-rail px-3 py-2.5 text-rail-ink md:sticky md:top-0 md:h-screen md:flex-col md:items-stretch md:gap-5 md:overflow-x-visible md:overflow-y-auto md:px-2.5 md:py-[18px]", full("wide:px-3"))}>
+        <div className={cx("flex shrink-0 items-center gap-2.5 md:justify-center", full("wide:justify-start wide:px-2"))}>
           <BrandMark size={32} />
-          <b className="hidden text-base leading-tight text-white wide:block">FlexSDS Benchmark</b>
+          <b className={cx("hidden text-base leading-tight text-white", full("wide:block"))}>FlexSDS Benchmark</b>
         </div>
         <div className="flex gap-1 md:grid md:gap-4">
           {groups.map((group) => (
             <div key={group} className="flex gap-1 md:grid md:gap-0.5">
-              <div className="hidden px-2.5 pb-1.5 text-xs text-[#7d8a97] wide:block">{group}</div>
+              <div className={cx("hidden px-2.5 pb-1.5 text-xs text-[#7d8a97]", full("wide:block"))}>{group}</div>
               {pages.filter((p) => p.group === group).map((p) => (
                 <a
                   key={p.id}
@@ -168,8 +201,9 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
                     go(p.id);
                   }}
                   className={cx(
-                    "group flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 hover:bg-rail-active hover:text-white",
-                    "md:h-10 md:justify-center md:px-0 wide:h-auto wide:justify-start wide:px-2.5",
+                    "group relative flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 hover:bg-rail-active hover:text-white",
+                    "md:h-10 md:justify-center md:px-0",
+                    full("wide:h-auto wide:justify-start wide:px-2.5"),
                     page === p.id && "bg-rail-active font-semibold text-white",
                   )}
                 >
@@ -187,9 +221,16 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
                   ) : (
                     <Server aria-hidden className="size-5 shrink-0" />
                   )}
-                  <span className="md:sr-only wide:not-sr-only">{p.label}</span>
+                  <span className={cx("md:sr-only", full("wide:not-sr-only"))}>{p.label}</span>
                   {p.id === "endpoints" && endpoints && (
-                    <span className="ml-auto hidden rounded-md border border-[#2c3a48] px-1.5 text-[11.5px] text-[#8796a5] wide:inline">{list.length}</span>
+                    <>
+                      <span className={cx("ml-auto hidden rounded-md border border-[#2c3a48] px-1.5 text-[11.5px] text-[#8796a5]", full("wide:inline"))}>{list.length}</span>
+                      {list.length > 0 && (
+                        <span aria-hidden className={cx("absolute right-1 top-0.5 hidden min-w-4 rounded-full bg-[#3a4a5a] px-1 text-center text-[10.5px] leading-4 text-white md:block", full("wide:hidden"))}>
+                          {list.length}
+                        </span>
+                      )}
+                    </>
                   )}
                 </a>
               ))}
@@ -198,7 +239,7 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
         </div>
         {onSignOut && (
           <>
-            <div className="mt-auto hidden gap-2 rounded-xl bg-rail-active p-3 text-[13px] wide:grid">
+            <div className={cx("mt-auto hidden gap-2 rounded-xl bg-rail-active p-3 text-[13px]", full("wide:grid"))}>
               <button type="button" onClick={onSignOut} className="flex items-center gap-2 text-[#8796a5] hover:text-white">
                 <LogOut aria-hidden className="size-4" /> {t.signOut}
               </button>
@@ -208,7 +249,7 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
               onClick={onSignOut}
               title={t.signOut}
               aria-label={t.signOut}
-              className="mt-auto hidden size-10 place-items-center self-center rounded-lg text-[#8796a5] hover:bg-rail-active hover:text-white md:grid wide:hidden"
+              className={cx("mt-auto hidden size-10 place-items-center self-center rounded-lg text-[#8796a5] hover:bg-rail-active hover:text-white md:grid", full("wide:hidden"))}
             >
               <LogOut aria-hidden className="size-4" />
             </button>
@@ -218,6 +259,17 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
 
       <div className="flex min-w-0 flex-col">
         <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-surface px-4 py-3 sm:px-6">
+          <button
+            type="button"
+            onClick={toggleRail}
+            aria-controls={NAV_ID}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? t.expandSidebar : t.collapseSidebar}
+            title={collapsed ? t.expandSidebar : t.collapseSidebar}
+            className="hidden size-9 place-items-center rounded-lg border border-line text-ink-2 hover:bg-sunken hover:text-ink wide:grid"
+          >
+            {collapsed ? <PanelLeftOpen aria-hidden className="size-[18px]" /> : <PanelLeftClose aria-hidden className="size-[18px]" />}
+          </button>
           <div className="flex items-center gap-2 text-[13.5px] text-ink-3">
             <span>{current?.crumb ?? ""}</span>
             <ChevronRight aria-hidden className="size-4" />
@@ -248,13 +300,15 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
               {t.loadEndpointsError}: {loadError}
             </div>
           )}
-          {endpoints && page === "endpoints" && (
-            <EndpointsPage api={api} endpoints={list} onChange={reload} onAdd={() => setAdding(true)} onCheckingChange={setChecking} />
+          {endpoints && (
+            <>
+              {kept("endpoints", <EndpointsPage api={api} endpoints={list} onChange={reload} onAdd={() => setAdding(true)} onCheckingChange={setChecking} />)}
+              {kept("node1", <Node1Page api={api} endpoints={list} pollMs={pollMs} go={go} />)}
+              {kept("node2", <Node2Page api={api} endpoints={list} go={go} />)}
+              {kept("node3", <Node3Page api={api} endpoints={list} go={go} />)}
+              {kept("result", <ResultPage api={api} endpoints={list} pollMs={pollMs} go={go} />)}
+            </>
           )}
-          {endpoints && page === "node1" && <Node1Page api={api} endpoints={list} pollMs={pollMs} go={go} />}
-          {endpoints && page === "node2" && <Node2Page api={api} endpoints={list} go={go} />}
-          {endpoints && page === "node3" && <Node3Page api={api} endpoints={list} go={go} />}
-          {endpoints && page === "result" && <ResultPage api={api} endpoints={list} pollMs={pollMs} go={go} />}
         </main>
       </div>
 

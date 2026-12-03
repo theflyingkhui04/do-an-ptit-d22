@@ -142,6 +142,7 @@ export interface JobResult {
   ocr?: { text: string; kind?: string; engine?: string; marks_stripped?: boolean; latency_ms?: number };
   runs?: Record<string, RunReport>;
   stored_endpoint?: string;
+  already_saved?: string;
   stored_from_fallback?: boolean;
   invoice?: InvoicePayload;
   grounding?: { checked_fields: number; grounded_fields: number; ungrounded_fields: string[] };

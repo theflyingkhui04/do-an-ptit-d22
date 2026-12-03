@@ -420,6 +420,8 @@ export default function Node1Page({ api, endpoints, pollMs, go }: {
     }
   }
   const stored = result?.stored_endpoint ? runs[result.stored_endpoint] : undefined;
+  // The image already gave an invoice (an earlier upload or the sample set): nothing new was saved.
+  const invoiceTab = result?.already_saved ? t.extractedInvoiceTab : t.storedInvoiceTab;
 
   const firstAt = (match: (line: JobEvent) => boolean) => events.find(match)?.t;
   const failedAt = job?.status === "failed" ? (job.error ?? "").split(":")[0] : null;
@@ -678,7 +680,7 @@ export default function Node1Page({ api, endpoints, pollMs, go }: {
               </table>
             </div>
 
-            {(comparisons.length > 0 || stored) && (
+            {(comparisons.length > 0 || stored || result?.already_saved) && (
               <div className="grid gap-4 rounded-b-2xl border-t border-line bg-sunken px-[18px] py-4">
                 {referenceId && comparisons.map((cmp) => (
                   <Conclusion key={cmp.endpointId} cmp={cmp} refName={nameOf(referenceId)} />
@@ -688,12 +690,13 @@ export default function Node1Page({ api, endpoints, pollMs, go }: {
                     {t.storedFrom} <b className="text-ink">{stored.name}</b>.
                   </p>
                 )}
+                {result?.already_saved && <Notice tone="warn">{t.alreadySaved}</Notice>}
               </div>
             )}
 
             {result?.invoice && (
               <div className="grid gap-4 border-t border-line px-[18px] py-4">
-                <Tabs label={t.storedInvoiceTab} value={tab} onChange={setTab} tabs={[["info", t.storedInvoiceTab], ["json", t.jsonTab]]} />
+                <Tabs label={invoiceTab} value={tab} onChange={setTab} tabs={[["info", invoiceTab], ["json", t.jsonTab]]} />
                 {tab === "info" && <InvoiceDetail invoice={result.invoice} itemLines={result.item_check?.lines} invoiceSum={result.item_check?.invoice_sum} />}
                 {tab === "json" && <CodeBlock label={t.invoiceJsonLabel}>{JSON.stringify(result.invoice, null, 2)}</CodeBlock>}
                 {result.grounding && result.grounding.ungrounded_fields.length > 0 && (

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import Console from "@/components/Console";
-import { ApiError, type Api, type BenchRun, type DetectResult, type Endpoint, type Job, type ReportResult } from "@/lib/api";
+import { ApiError, type Api, type BenchRun, type DetectResult, type Endpoint, type Job, type QuestionResult, type ReportResult } from "@/lib/api";
 import { leafFields } from "@/lib/fields";
 
 import { BASE, CHAIN, ENDPOINTS, FAST, INVOICE, REPORT, doneJob, endpoint, fakeApi, jobEvents, jpegFile, question, speedRun } from "./fakes";
@@ -98,6 +98,70 @@ describe("brand", () => {
       "src/app/icon.png", "src/app/apple-icon.png", "src/app/favicon.ico"]) {
       expect(statSync(join(process.cwd(), file)).size).toBeLessThan(20_000);
     }
+  });
+});
+
+describe("work keeps running on other pages", () => {
+  const navLink = (name: RegExp) =>
+    within(screen.getByRole("navigation", { name: "Điều hướng" })).getByRole("link", { name });
+
+  it("finishes a Node 2 question while another page is open", async () => {
+    const pending: ((result: QuestionResult) => void)[] = [];
+    const api = fakeApi({ ask: vi.fn(() => new Promise<QuestionResult>((resolve) => pending.push(resolve))) });
+    open("node2", api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^Q1/ }));
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0));
+
+    await user.click(navLink(/Trích xuất hóa đơn/));
+    act(() => pending.forEach((resolve) => resolve(question())));
+    await user.click(navLink(/Truy vấn SQL/));
+    expect((await screen.findAllByText(question().answer!))[0]).toBeVisible();
+  });
+
+  it("keeps following a Node 1 job while another page is open", async () => {
+    const queued: Job = { ...doneJob(), status: "node1", invoice_id: null, result: {} };
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const job = vi.fn().mockResolvedValueOnce(queued).mockImplementation(async () => {
+      await gate;
+      return doneJob();
+    });
+    open("node1", fakeApi({ job }));
+    const user = userEvent.setup();
+    await user.upload(await screen.findByLabelText("Ảnh hóa đơn"), jpegFile());
+    await user.click(screen.getByRole("button", { name: "Bắt đầu" }));
+    await waitFor(() => expect(job.mock.calls.length).toBeGreaterThanOrEqual(2));
+
+    await user.click(navLink(/Truy vấn SQL/));
+    act(() => release());
+    await user.click(navLink(/Trích xuất hóa đơn/));
+    expect(await screen.findByTestId(`conclusion-${FAST}`)).toBeVisible();
+  });
+});
+
+describe("sidebar", () => {
+  it("collapses to the icon rail with the same logo and remembers the choice", async () => {
+    window.localStorage.clear();
+    open("node1", fakeApi());
+    const nav = await screen.findByRole("navigation", { name: "Điều hướng" });
+    const toggle = screen.getByRole("button", { name: "Thu gọn thanh bên" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-controls", nav.id);
+    expect(within(nav).getByText("Trích xuất hóa đơn")).toHaveClass("wide:not-sr-only");
+
+    await userEvent.setup().click(toggle);
+    expect(screen.getByRole("button", { name: "Mở thanh bên" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(nav).getByText("Trích xuất hóa đơn")).not.toHaveClass("wide:not-sr-only");
+    expect(document.querySelector('img[src*="flexsds-icon-light"]')).not.toBeNull();
+    expect(window.localStorage.getItem("flexsds.railCollapsed")).toBe("1");
+  });
+
+  it("opens collapsed when that was the last choice", async () => {
+    window.localStorage.setItem("flexsds.railCollapsed", "1");
+    open("node1", fakeApi());
+    expect(await screen.findByRole("button", { name: "Mở thanh bên" })).toHaveAttribute("aria-expanded", "false");
+    window.localStorage.clear();
   });
 });
 
@@ -395,6 +459,14 @@ describe("node 1", () => {
     expect(within(table).getAllByRole("rowheader")).toHaveLength(total);
     await user.click(screen.getByRole("button", { name: "Nhật ký" }));
     expect(screen.getByRole("dialog", { name: "Nhật ký xử lý" })).toBeInTheDocument();
+  });
+
+  it("says an image already in the database is not saved again", async () => {
+    const dup = doneJob({ stored_endpoint: undefined, stored_from_fallback: undefined, already_saved: "devset-run:m0_04_001" });
+    await runNode1(vi.fn().mockResolvedValue(dup));
+    expect(await screen.findByText(/Hóa đơn này đã có trong cơ sở dữ liệu nên không lưu thêm/)).toBeInTheDocument();
+    expect(screen.queryByText(/Đã lưu hóa đơn từ/)).toBeNull();
+    expect(screen.getByRole("tab", { name: "Hóa đơn trích xuất" })).toBeInTheDocument();
   });
 
   it("flags silent endpoints without showing informal 'Sống' status", async () => {
