@@ -42,6 +42,7 @@ CONFIG_ENV = ("CUDA_VISIBLE_DEVICES", "HF_HUB_OFFLINE", "HF_HUB_CACHE",
               "ADAPTIVE_MIN_BATCH_K", "ADAPTIVE_PER_REQUEST",
               "ADAPTIVE_CONTROLLER_KWARGS", "ADAPTIVE_TELEMETRY_PATH",
               "PROTOCOL_B_TARGET_REVISION", "PROTOCOL_B_DRAFT_REVISION")
+# Lane launch scripts of the M2-03 capture, kept on the develop branch.
 LAUNCHERS = ("scripts/launch_lane1_vanilla.sh", "scripts/launch_lane3_adaptive.sh",
              "scripts/switch_lane.sh")
 REQUIRED_SOURCES = ("experiments/protocol_b.py", "experiments/protocol_b_capture.py",

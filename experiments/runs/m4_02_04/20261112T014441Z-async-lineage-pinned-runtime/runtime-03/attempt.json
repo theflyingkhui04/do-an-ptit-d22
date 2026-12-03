@@ -1,5 +1,0 @@
-{
-  "artifact_kind": "local attempt accounting; not runtime telemetry",
-  "reason": "Stopped while unallocated: backlog=1 containers=0 running_inputs=0",
-  "canonical": false
-}

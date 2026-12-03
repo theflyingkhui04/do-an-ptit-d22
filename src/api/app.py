@@ -23,6 +23,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Request,
     UploadFile,
 )
@@ -32,6 +33,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.api.endpoints import EndpointError
+from src.api.report_data import MAX_SCOPE
 from src.api.security import RateLimiter, client_ip, key_matches, redact
 from src.api.settings import Settings
 from src.api.store import Store
@@ -122,6 +124,7 @@ class BenchIn(BaseModel):
     loads: list[int] = Field(default_factory=lambda: [1, 8], min_length=1, max_length=6)
     requests: int = Field(default=8, ge=1, le=32)
     repeats: int = Field(default=1, ge=1, le=3)
+    warmup: int = Field(default=0, ge=0, le=3)
     sample_id: str | None = Field(default=None, max_length=40)
 
 
@@ -321,6 +324,13 @@ def create_app(settings: Settings, deps: Deps) -> FastAPI:
         endpoint = endpoint_or_404(body.endpoint_id)
         result = deps.reports.run_request(body.request, body.limit, deps.endpoints.caller(body.endpoint_id))
         return {**result, "endpoint": {"endpoint_id": endpoint["endpoint_id"], "name": endpoint["name"]}}
+
+    @app.get("/api/report-data", dependencies=[Depends(require_key)])
+    def report_data(limit: int | None = Query(default=None, ge=1, le=MAX_SCOPE)) -> dict[str, Any]:
+        # what a report of this scope would be written from (no limit = all saved invoices); no model call
+        if deps.reports is None:
+            raise HTTPException(503, "Chức năng báo cáo chưa sẵn sàng")
+        return deps.reports.source_data(limit)
 
     # ---------------------------------------------------------------- measurements
     @app.post("/api/bench", status_code=202, dependencies=[Depends(require_key)])

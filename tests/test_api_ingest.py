@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -64,7 +65,10 @@ def test_valid_upload_runs_to_done_and_stores_the_adaptive_extraction():
     payload, run = store.saved[0]
     assert run.lane is None and run.model_name == "model-adaptive" and run.prompt_version == "node1_extractor.v2"
     assert payload["source"]["raw_text"] == OCR_TEXT_PLAIN
-    assert storage.uploads == {f"uploads/{job['job_id']}.jpg": storage.uploads[f"uploads/{job['job_id']}.jpg"]}
+    # the image is stored under its content hash, so the same image is recognised the next time
+    path = f"uploads/{hashlib.sha256(jpeg_bytes()).hexdigest()[:32]}.jpg"
+    assert result["storage_path"] == path and list(storage.uploads) == [path]
+    assert "already_saved" not in result
 
 
 def test_node1_request_uses_prompt_v2_and_3072_tokens():
@@ -82,7 +86,7 @@ def test_node1_request_uses_prompt_v2_and_3072_tokens():
     assert request["max_tokens"] == NODE1_MAX_TOKENS == 3072
     assert request["temperature"] == 0.0 and request["seed"] == 42
     assert request["messages"][0]["content"] == node1_system_prompt()
-    package_prompt = (REPO_ROOT / "experiments/configs/w1_v2/system_prompt.md").read_text(encoding="utf-8")
+    package_prompt = (REPO_ROOT / "experiments/configs/w1_v3/system_prompt.md").read_text(encoding="utf-8")
     assert node1_system_prompt() == package_prompt.rstrip("\n")
     ocr_part = request["messages"][1]["content"].split("OCR_TEXT:\n", 1)[1]
     assert OCR_TEXT_PLAIN in ocr_part and not has_vietnamese_marks(ocr_part)
@@ -145,7 +149,7 @@ def test_a_source_copied_wrong_is_restored_and_reported():
     assert job["status"] == "done" and len(store.saved) == 1
     run = job["result"]["runs"][LANE_IDS["adaptive"]]
     assert run["valid"] is True and run["source_restored"] == ["image_path"]
-    assert job["result"]["invoice"]["source"]["image_path"] == f"uploads/{job['job_id']}.jpg"
+    assert job["result"]["invoice"]["source"]["image_path"] == job["result"]["storage_path"]
 
 
 def test_unknown_job_is_404():
@@ -345,3 +349,29 @@ def test_progress_lines_carry_their_numbers():
     assert mine[f"{LANE_IDS['adaptive']}-recv"]["data"] == {"chars": 1234}
     done = [e for e in events if e["src"] == LANE_IDS["adaptive"] and e["level"] == "ok" and "JSON" in e["msg"]][0]
     assert done["data"]["tokens"] == 50 and done["data"]["tpot_ms"] == 14.0
+
+
+# ---------------------------------------------------------------- 03/12: running a sample again stores nothing new
+def test_the_same_image_uploaded_twice_is_stored_once():
+    app, store, storage = build()
+    with TestClient(app) as client:
+        first = finished_job(client, upload(client).json()["job_id"])
+        second = finished_job(client, upload(client).json()["job_id"])
+    assert first["status"] == second["status"] == "done"
+    assert len(store.saved) == 1
+    assert second["result"]["already_saved"] == first["invoice_id"] == second["invoice_id"]
+    assert second["result"].get("stored_endpoint") is None
+    assert second["result"]["runs"] and second["result"]["invoice"]  # the extraction is still shown
+    assert list(storage.uploads) == [first["result"]["storage_path"]] == [second["result"]["storage_path"]]
+
+
+def test_a_web_sample_image_is_never_stored_again_beside_its_devset_invoice():
+    """The sample buttons upload web/public/samples/<sample_id>.jpg; the devset invoice of that sample exists."""
+    app, store, _ = build()
+    store.invoices["devset-run:m0_04_001"] = {"invoice_id": "devset-run:m0_04_001", "source": "devset",
+                                              "sample_id": "m0_04_001", "storage_path": None, "lane": "adaptive"}
+    sample = (REPO_ROOT / "web/public/samples/m0_04_001.jpg").read_bytes()
+    with TestClient(app) as client:
+        job = finished_job(client, upload(client, data=sample).json()["job_id"])
+    assert job["status"] == "done" and store.saved == []
+    assert job["result"]["already_saved"] == job["invoice_id"] == "devset-run:m0_04_001"

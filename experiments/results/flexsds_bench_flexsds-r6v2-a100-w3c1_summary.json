@@ -1,0 +1,186 @@
+{
+  "schema_version": "flexsds-bench-summary-v1",
+  "campaign": {
+    "schema_version": "flexsds-bench-v1",
+    "campaign_id": "flexsds-r6v2-a100-w3c1",
+    "commit": "6a651517df70c21eb9f766f9c6fc12f1f63f5e33",
+    "mode": "fast",
+    "gpus": [
+      "A100"
+    ],
+    "workloads": [
+      "W3"
+    ],
+    "lanes": [
+      "vanilla",
+      "static",
+      "adaptive"
+    ],
+    "concurrencies": [
+      1
+    ],
+    "target_model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
+    "draft_model": "duckhoi/qwen2.5-7b-eagle3.1-speculator",
+    "draft_method": "eagle3",
+    "static_k": 3,
+    "adaptive_max_k": 4,
+    "match_adaptive_runtime": true,
+    "disable_prefix_caching": true,
+    "use_heterogeneous_vocab": false,
+    "vllm_runtime": "vllm-0.30.0-plus-backport-55708",
+    "warmup": 3,
+    "repeats": 5,
+    "num_requests": 32,
+    "sample_policy": "cycle-rotate",
+    "lifecycle": "one-container-per-gpu",
+    "total_cells": 3,
+    "total_measured_requests": 480,
+    "cells": [
+      {
+        "key": "A100__vanilla__W3__c1",
+        "gpu": "A100",
+        "modal_gpu": "A100-80GB",
+        "dtype_profile": "l4-bf16",
+        "environment_profile": "modal-a100-v1",
+        "lane": "vanilla",
+        "workload": "W3",
+        "concurrency": 1,
+        "max_model_len": 4096,
+        "timeout_s": 120,
+        "vllm_runtime": "backport-55708"
+      },
+      {
+        "key": "A100__static__W3__c1",
+        "gpu": "A100",
+        "modal_gpu": "A100-80GB",
+        "dtype_profile": "l4-bf16",
+        "environment_profile": "modal-a100-v1",
+        "lane": "static",
+        "workload": "W3",
+        "concurrency": 1,
+        "max_model_len": 4096,
+        "timeout_s": 120,
+        "vllm_runtime": "backport-55708"
+      },
+      {
+        "key": "A100__adaptive__W3__c1",
+        "gpu": "A100",
+        "modal_gpu": "A100-80GB",
+        "dtype_profile": "l4-bf16",
+        "environment_profile": "modal-a100-v1",
+        "lane": "adaptive",
+        "workload": "W3",
+        "concurrency": 1,
+        "max_model_len": 4096,
+        "timeout_s": 120,
+        "vllm_runtime": "backport-55708"
+      }
+    ]
+  },
+  "scientific_status": "VALID",
+  "selected_attempts": [
+    "D:\\do-an-ptit-d22\\experiments\\runs\\flexsds_bench\\flexsds-r6v2-a100-w3c1\\attempts\\flexsds-r6v2-a100-w3c1-A100-vanilla-W3-c1-a001",
+    "D:\\do-an-ptit-d22\\experiments\\runs\\flexsds_bench\\flexsds-r6v2-a100-w3c1\\attempts\\flexsds-r6v2-a100-w3c1-A100-static-W3-c1-a001",
+    "D:\\do-an-ptit-d22\\experiments\\runs\\flexsds_bench\\flexsds-r6v2-a100-w3c1\\attempts\\flexsds-r6v2-a100-w3c1-A100-adaptive-W3-c1-a001"
+  ],
+  "all_attempts": {
+    "A100__vanilla__W3__c1": [
+      "flexsds-r6v2-a100-w3c1-A100-vanilla-W3-c1-a001"
+    ],
+    "A100__static__W3__c1": [
+      "flexsds-r6v2-a100-w3c1-A100-static-W3-c1-a001"
+    ],
+    "A100__adaptive__W3__c1": [
+      "flexsds-r6v2-a100-w3c1-A100-adaptive-W3-c1-a001"
+    ]
+  },
+  "cells": [
+    {
+      "lane": "vanilla",
+      "workload": "W3",
+      "concurrency": 1,
+      "gpu": "NVIDIA A100-SXM4-80GB",
+      "n_runs": 5,
+      "ttft_p50": 51.793,
+      "tpot_p50": 23.653,
+      "tpot_p95": 24.361,
+      "e2e_p50": 11342.387,
+      "alpha": "N/A",
+      "tau": "N/A",
+      "vram_peak_mb": 70057.06,
+      "throughput": 42.53,
+      "speedup_vs_vanilla": 1.0,
+      "variance_flag": false,
+      "commit": "6a651517df70c21eb9f766f9c6fc12f1f63f5e33",
+      "timestamp": "2026-12-01T18:35:57.250063+00:00",
+      "_experiment_id": "flexsds-r6v2-a100-w3c1",
+      "_dataset_version": "w3.m1_03.v2",
+      "_workload_file_sha256": "57341b0fc8c2ebbdfcfc579a6343aea66b08ca11fe2bfed5bc53a2bd49f5d83b",
+      "_tpot_min": 23.131,
+      "_tpot_max": 23.788,
+      "_variance_ratio": 2.78,
+      "_total_requests": 160,
+      "gpu_tier": "A100",
+      "modal_gpu": "A100-80GB",
+      "attempt_id": "flexsds-r6v2-a100-w3c1-A100-vanilla-W3-c1-a001"
+    },
+    {
+      "lane": "static",
+      "workload": "W3",
+      "concurrency": 1,
+      "gpu": "NVIDIA A100-SXM4-80GB",
+      "n_runs": 5,
+      "ttft_p50": 59.183,
+      "tpot_p50": 15.173,
+      "tpot_p95": 16.764,
+      "e2e_p50": 7625.062,
+      "alpha": 0.25904837863984465,
+      "tau": 1.7771451359195338,
+      "vram_peak_mb": 70095.06,
+      "throughput": 64.26,
+      "speedup_vs_vanilla": 1.558887498,
+      "variance_flag": false,
+      "commit": "6a651517df70c21eb9f766f9c6fc12f1f63f5e33",
+      "timestamp": "2026-12-01T18:35:57.285064+00:00",
+      "_experiment_id": "flexsds-r6v2-a100-w3c1",
+      "_dataset_version": "w3.m1_03.v2",
+      "_workload_file_sha256": "57341b0fc8c2ebbdfcfc579a6343aea66b08ca11fe2bfed5bc53a2bd49f5d83b",
+      "_tpot_min": 14.816,
+      "_tpot_max": 15.478,
+      "_variance_ratio": 4.36,
+      "_total_requests": 160,
+      "gpu_tier": "A100",
+      "modal_gpu": "A100-80GB",
+      "attempt_id": "flexsds-r6v2-a100-w3c1-A100-static-W3-c1-a001"
+    },
+    {
+      "lane": "adaptive",
+      "workload": "W3",
+      "concurrency": 1,
+      "gpu": "NVIDIA A100-SXM4-80GB",
+      "n_runs": 5,
+      "ttft_p50": 57.026,
+      "tpot_p50": 15.218,
+      "tpot_p95": 17.565,
+      "e2e_p50": 7642.956,
+      "alpha": 0.24299757839350763,
+      "tau": 1.7733892273094474,
+      "vram_peak_mb": 70097.06,
+      "throughput": 64.18,
+      "speedup_vs_vanilla": 1.554277829,
+      "variance_flag": false,
+      "commit": "6a651517df70c21eb9f766f9c6fc12f1f63f5e33",
+      "timestamp": "2026-12-01T18:35:57.319067+00:00",
+      "_experiment_id": "flexsds-r6v2-a100-w3c1",
+      "_dataset_version": "w3.m1_03.v2",
+      "_workload_file_sha256": "57341b0fc8c2ebbdfcfc579a6343aea66b08ca11fe2bfed5bc53a2bd49f5d83b",
+      "_tpot_min": 14.869,
+      "_tpot_max": 15.465,
+      "_variance_ratio": 3.92,
+      "_total_requests": 160,
+      "gpu_tier": "A100",
+      "modal_gpu": "A100-80GB",
+      "attempt_id": "flexsds-r6v2-a100-w3c1-A100-adaptive-W3-c1-a001"
+    }
+  ]
+}

@@ -154,3 +154,18 @@ body {
     animation: none !important;
   }
 }
+
+/* Screens wider than the ~1280 px laptop this console was laid out for scale the whole page with the screen width
+   (zoom = width / 1280 in steps of 0.1, at most 2), so big monitors keep the same proportions and text size
+   instead of growing empty margins around small text. Full-height parts divide the viewport height by the scale:
+   100vh is measured on the unscaled viewport, so min-h/h-screen become 100vh / var(--z). */
+@media (min-width: 1408px) { :root { --z: 1.1; zoom: 1.1; } }
+@media (min-width: 1536px) { :root { --z: 1.2; zoom: 1.2; } }
+@media (min-width: 1664px) { :root { --z: 1.3; zoom: 1.3; } }
+@media (min-width: 1792px) { :root { --z: 1.4; zoom: 1.4; } }
+@media (min-width: 1920px) { :root { --z: 1.5; zoom: 1.5; } }
+@media (min-width: 2048px) { :root { --z: 1.6; zoom: 1.6; } }
+@media (min-width: 2176px) { :root { --z: 1.7; zoom: 1.7; } }
+@media (min-width: 2304px) { :root { --z: 1.8; zoom: 1.8; } }
+@media (min-width: 2432px) { :root { --z: 1.9; zoom: 1.9; } }
+@media (min-width: 2560px) { :root { --z: 2; zoom: 2; } }

@@ -1,10 +1,11 @@
 "use client";
 
 import { Database, Play } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { BarChart } from "@/components/charts";
 import type { PageId } from "@/components/Console";
+import { Speed, Summary, Verdict } from "@/components/Summary";
 import {
   Button,
   Dot,
@@ -23,8 +24,8 @@ import {
   secondsSince,
   useNow,
 } from "@/components/ui";
-import { ApiError, type Api, type ChartSpec, type DataTable, type Endpoint, type ReportResult } from "@/lib/api";
-import { formatMoney, formatMs, formatNumber, formatSpeedup } from "@/lib/format";
+import { ApiError, type Api, type ChartSpec, type DataTable, type Endpoint, type ReportData, type ReportResult } from "@/lib/api";
+import { formatMoney, formatMs, formatNumber } from "@/lib/format";
 import { useI18n, type Dict } from "@/lib/i18n";
 
 const MONEY = /tien|thue|amount|total|trung_binh/i;
@@ -77,29 +78,53 @@ function Totals({ table }: { table: DataTable }) {
   const { lang, t } = useI18n();
   const row = table.rows[0] ?? [];
   return (
-    <dl aria-label={t.totalsAria} className="grid overflow-hidden rounded-xl border border-line bg-surface [grid-template-columns:repeat(auto-fit,minmax(min(50%,150px),1fr))]">
-      {table.columns.map((c, i) => (typeof row[i] === "number" ? (
-        <div key={c} className="-ml-px -mt-px grid min-w-0 gap-0.5 border-l border-t border-line px-4 py-3.5">
-          <dt className="text-[12.5px] text-ink-3">{t.kpiLabels[c] ?? c}</dt>
-          <dd className="num m-0 text-[22px] font-bold tracking-tight">{MONEY.test(c) ? formatMoney(row[i] as number, "VND", lang) : formatNumber(row[i] as number, lang)}</dd>
-        </div>
-      ) : null))}
-    </dl>
+    // a 2 x 2 block, or one row of four when there is room: never three tiles and one alone
+    <div className="@container">
+      <dl aria-label={t.totalsAria} className="grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-surface @[700px]:grid-cols-4">
+        {table.columns.map((c, i) => (typeof row[i] === "number" ? (
+          <div key={c} className="-ml-px -mt-px grid min-w-0 gap-0.5 border-l border-t border-line px-4 py-3.5 max-sm:px-3 max-sm:py-2.5">
+            <dt className="text-[12.5px] text-ink-3">{t.kpiLabels[c] ?? c}</dt>
+            <dd className="num m-0 text-[18px] font-bold tracking-tight @[480px]:text-[22px]">
+              {MONEY.test(c) ? <Money text={formatMoney(row[i] as number, "VND", lang)} /> : formatNumber(row[i] as number, lang)}
+            </dd>
+          </div>
+        ) : null))}
+      </dl>
+    </div>
   );
+}
+
+// "2.201.808 VND": the number, and a smaller unit that cannot push it onto two lines
+function Money({ text }: { text: string }) {
+  const unit = /^(.*\S)\s+(\S+)$/.exec(text);
+  if (!unit) return <>{text}</>;
+  return <>{unit[1]} <small className="text-[0.6em] font-semibold text-ink-3">{unit[2]}</small></>;
 }
 
 function ReportText({ text, ungrounded }: { text: string; ungrounded: string[] }) {
   const { t } = useI18n();
   const pattern = ungrounded.length ? new RegExp(`(${ungrounded.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`) : null;
+  const marked = (line: string): ReactNode => (pattern
+    ? line.split(pattern).map((part, j) => (ungrounded.includes(part)
+      ? <mark key={j} title={t.ungroundedTooltip} className="rounded bg-warn-tint px-0.5 font-semibold text-warn">{part}</mark>
+      : part))
+    : line);
+  // **bold** in the model's Markdown (no space just inside the stars, so "2 ** 3 ** 4" stays as it is);
+  // the numbers to check are marked inside and outside it
+  const rich = (line: string): ReactNode => line.split(/(\*\*\S(?:[^*]*\S)?\*\*)/).map((part, i) => (
+    part.startsWith("**") && part.endsWith("**") && part.length > 4
+      ? <strong key={i}>{marked(part.slice(2, -2))}</strong>
+      : <Fragment key={i}>{marked(part)}</Fragment>
+  ));
   return (
     <div className="grid max-w-[68ch] gap-2.5 text-[15px] leading-relaxed">
-      {text.split(/\n+/).filter((p) => p.trim()).map((p, i) => (
-        <p key={i}>
-          {pattern ? p.split(pattern).map((part, j) => (ungrounded.includes(part)
-            ? <mark key={j} title={t.ungroundedTooltip} className="rounded bg-warn-tint px-0.5 font-semibold text-warn">{part}</mark>
-            : part)) : p}
-        </p>
-      ))}
+      {text.split(/\n+/).filter((p) => p.trim()).map((p, i) => {
+        // the model writes Markdown headings ("### Phân tích theo cửa hàng:"): show the words as a heading, not the marks
+        const heading = /^#{1,6}\s+(.+?):?\s*$/.exec(p);
+        return heading
+          ? <h4 key={i} className="mt-1 text-[15px] font-bold">{rich(heading[1])}</h4>
+          : <p key={i}>{rich(p)}</p>;
+      })}
     </div>
   );
 }
@@ -202,73 +227,99 @@ function Compare({ base, others, colors }: {
   others: { endpoint: Endpoint; result: ReportResult }[];
   colors: Record<string, string>;
 }) {
-  const { lang, t } = useI18n();
-  const b = base.result;
-  const baseCharts = drawn(b);
+  const { t } = useI18n();
+  const baseCharts = new Set(drawn(base.result).map((c) => c.table));
+  const side = (endpoint: Endpoint, r: ReportResult) => ({ name: endpoint.name, color: colors[endpoint.endpoint_id], tpotMs: r.report.metrics?.tpot_ms });
   return (
-    <div className="grid gap-2 border-t border-line pt-4">
-      <h3 className="text-[14px] font-bold">{t.compareTableTitle(base.endpoint.name)}</h3>
-      <div className="overflow-x-auto rounded-lg border border-line">
-        <table role="table" aria-label={t.compareTableTitle(base.endpoint.name)} className="w-full text-left text-[13.5px] [&_td]:[overflow-wrap:anywhere] max-sm:block">
-          <thead className="bg-sunken text-[12px] text-ink-3 max-sm:hidden">
-            <tr>{[t.colEndpoint, t.colCharts, t.colReport, t.colSpeed].map((h) => <th key={h} className="px-3.5 py-1.5 font-medium">{h}</th>)}</tr>
-          </thead>
-          <tbody className="max-sm:block">
-            {others.map(({ endpoint, result: r }) => {
-              const mine = drawn(r);
-              const baseKeys = new Set(baseCharts.map((c) => c.table));
-              const myKeys = new Set(mine.map((c) => c.table));
-              const shared = mine.filter((c) => baseKeys.has(c.table)).length;
-              const added = mine.filter((c) => !baseKeys.has(c.table));
-              const dropped = baseCharts.filter((c) => !myKeys.has(c.table));
-              const sameCharts = added.length === 0 && dropped.length === 0;
-              const ungrounded = r.number_check.ungrounded.length;
-              const mineTpot = r.report.metrics?.tpot_ms;
-              const baseTpot = b.report.metrics?.tpot_ms;
-              const speed = mineTpot && baseTpot ? baseTpot / mineTpot : null;
-              return (
-                <tr key={endpoint.endpoint_id} role="row" className="border-t border-line align-top max-sm:grid max-sm:gap-0.5 max-sm:py-1.5">
-                  <td data-label={t.colEndpoint} className="px-3.5 py-2.5 max-sm:block max-sm:py-1 max-sm:before:block max-sm:before:text-[11.5px] max-sm:before:text-ink-3 max-sm:before:content-[attr(data-label)]"><span className="flex items-center gap-2 font-bold"><Dot color={colors[endpoint.endpoint_id]} />{endpoint.name}</span></td>
-                  <td data-label={t.colCharts} className="px-3.5 py-2.5 max-sm:block max-sm:py-1 max-sm:before:block max-sm:before:text-[11.5px] max-sm:before:text-ink-3 max-sm:before:content-[attr(data-label)]">
-                    {sameCharts
-                      ? <><b className="text-good">{t.matchesRef}</b><small className="block text-[12.5px] text-ink-3">{t.chartsMatchDetail(mine.length)}</small></>
-                      : <><b className="text-warn">{t.differsRef}</b><small className="block text-[12.5px] text-ink-3">{t.chartsDiffDetail(shared, Math.max(mine.length, baseCharts.length))}</small></>}
-                  </td>
-                  <td data-label={t.colReport} className="px-3.5 py-2.5 max-sm:block max-sm:py-1 max-sm:before:block max-sm:before:text-[11.5px] max-sm:before:text-ink-3 max-sm:before:content-[attr(data-label)]">
-                    {ungrounded === 0
-                      ? <><b className="text-good">{t.verifiedNumbers}</b><small className="block text-[12.5px] text-ink-3">{r.number_check.numbers}/{r.number_check.numbers}</small></>
-                      : <><b className="text-warn">{t.unverifiedNumbers(ungrounded)}</b><small className="block text-[12.5px] text-ink-3">{r.number_check.numbers - ungrounded}/{r.number_check.numbers}</small></>}
-                  </td>
-                  <td data-label={t.colSpeed} className="px-3.5 py-2.5 max-sm:block max-sm:py-1 max-sm:before:block max-sm:before:text-[11.5px] max-sm:before:text-ink-3 max-sm:before:content-[attr(data-label)]">
-                    {speed === null ? <span className="text-ink-3">{t.insufficientMetrics}</span> : (
-                      <>
-                        <b className={speed >= 1 ? "text-good" : "text-bad"}>{speed >= 1 ? t.fasterBy(formatSpeedup(speed, lang)) : t.slowerBy(formatSpeedup(1 / speed, lang))}</b>
-                        <small className="block text-[12.5px] text-ink-3">{t.totalTimeCompare(formatMs(totalMs(r), lang), formatMs(totalMs(b), lang))}</small>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+    <div className="border-t border-line pt-4">
+      <Summary
+        refName={base.endpoint.name}
+        columns={[t.colCharts, t.colReport, t.colSpeed]}
+        rows={others.map(({ endpoint, result: r }) => {
+          const mine = new Set(drawn(r).map((c) => c.table));
+          const shared = [...mine].filter((table) => baseCharts.has(table)).length;
+          const total = Math.max(mine.size, baseCharts.size);
+          const checked = r.number_check.numbers - r.number_check.ungrounded.length;
+          return {
+            id: endpoint.endpoint_id,
+            name: endpoint.name,
+            color: colors[endpoint.endpoint_id],
+            cells: [
+              <Verdict key="charts" ok={shared === mine.size && shared === baseCharts.size}>{t.chartsShared(shared, total)}</Verdict>,
+              r.report.status === "ok"
+                ? <Verdict key="report" ok={checked === r.number_check.numbers}>{t.numbersChecked(checked, r.number_check.numbers)}</Verdict>
+                : <Verdict key="report" ok={false}>{t.statusGenFailed}</Verdict>,
+              <Speed key="speed" mine={side(endpoint, r)} base={side(base.endpoint, base.result)} />,
+            ],
+          };
+        })}
+      />
     </div>
   );
 }
 
-function DataDrawer({ result, onClose }: { result?: ReportResult; onClose: () => void }) {
-  const { lang, t } = useI18n();
+function ScopePicker({ value, onChange }: { value: number | null; onChange: (limit: number | null) => void }) {
+  const { t } = useI18n();
+  const scopes: [number | null, string, string][] = [
+    [5, "5", t.scopeRecent(5)],
+    [10, "10", t.scopeRecent(10)],
+    [25, "25", t.scopeRecent(25)],
+    [null, t.scopeAll, t.scopeAllAria],
+  ];
   return (
-    <Drawer title={t.inputDataTitle} onClose={onClose}>
+    <div role="radiogroup" aria-label={t.scopeAria} className="inline-flex max-w-full flex-wrap rounded-full border border-line bg-sunken p-0.5">
+      {scopes.map(([limit, text, name]) => (
+        <button
+          key={text}
+          type="button"
+          role="radio"
+          aria-checked={value === limit}
+          aria-label={name}
+          onClick={() => onChange(limit)}
+          className={cx("rounded-full px-3 py-0.5 text-[13px]", value === limit ? "bg-surface font-semibold text-ink shadow-sm" : "text-ink-2")}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The tables a report of the chosen scope is written from, read from the database without any model call.
+function SourceDataDrawer({ api, limit, onLimit, onClose }: {
+  api: Api;
+  limit: number | null;
+  onLimit: (limit: number | null) => void;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [answer, setAnswer] = useState<{ limit: number | null; data?: ReportData; error?: string } | null>(null);
+  useEffect(() => {
+    let current = true; // the answer of a scope no longer shown is dropped
+    api.reportData(limit).then(
+      (data) => current && setAnswer({ limit, data }),
+      (exc) => current && setAnswer({ limit, error: (exc as Error).message }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, limit]);
+  const shown = answer !== null && answer.limit === limit ? answer : null;
+  const data = shown?.data;
+  return (
+    <Drawer title={t.sourceData} onClose={onClose}>
       <div className="grid gap-4">
-        {result?.tables.map((tbl) => (
-          <section key={tbl.key} className="grid gap-1.5">
-            <h3 className="flex flex-wrap items-baseline gap-2 text-[14px] font-semibold">
-              {tbl.title}
-              <span className="text-[12px] font-normal text-ink-3">{t.sqlRowsCount(formatNumber(tbl.rows.length, lang))}</span>
-            </h3>
-            <ResultTable columns={tbl.columns} rows={tbl.rows} max={20} flag={quantityFlag(tbl, t.ocrSuspectQty)} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-[13px] text-ink-3">{t.scopeLabel}</span>
+          <ScopePicker value={limit} onChange={onLimit} />
+        </div>
+        {shown?.error !== undefined && <Notice tone="bad">{t.sourceDataError} {shown.error}</Notice>}
+        {shown === null && <p role="status" className="flex items-center gap-2 text-ink-3"><Spinner />{t.sourceDataLoading}</p>}
+        {data && data.scope.invoice_count === 0 && <Notice>{t.emptyScopeNotice}</Notice>}
+        {data && data.scope.invoice_count > 0 && data.tables.map((tbl) => (
+          <section key={tbl.key} className="grid min-w-0 gap-1.5">
+            <h3 className="text-[14px] font-semibold">{tbl.title}</h3>
+            <ResultTable columns={tbl.columns} rows={tbl.rows} flag={quantityFlag(tbl, t.ocrSuspectQty)} />
           </section>
         ))}
       </div>
@@ -276,7 +327,12 @@ function DataDrawer({ result, onClose }: { result?: ReportResult; onClose: () =>
   );
 }
 
-export default function Node3Page({ api, endpoints, go }: { api: Api; endpoints: Endpoint[]; go: (page: PageId) => void }) {
+export default function Node3Page({ api, endpoints, go, onBusy }: {
+  api: Api;
+  endpoints: Endpoint[];
+  go: (page: PageId) => void;
+  onBusy?: (busy: boolean) => void;
+}) {
   const { t } = useI18n();
   const [selected, setSelected] = useState<string[]>(() => defaultTarget(endpoints));
   const [request, setRequest] = useState("");
@@ -287,14 +343,8 @@ export default function Node3Page({ api, endpoints, go }: { api: Api; endpoints:
   const [showData, setShowData] = useState(false);
   const latest = useRef(0);
   const busy = round !== null && round.order.some((id) => !round.answers[id].result && !round.answers[id].error);
+  useEffect(() => onBusy?.(busy), [busy, onBusy]); // the sidebar marks pages with running work
   const now = useNow(busy);
-
-  const scopes: [number | null, string, string][] = [
-    [5, "5", t.scopeRecent(5)],
-    [10, "10", t.scopeRecent(10)],
-    [25, "25", t.scopeRecent(25)],
-    [null, t.scopeAll, t.scopeAllAria],
-  ];
 
   const colors = endpointColors(endpoints);
   const byId = new Map(endpoints.map((e) => [e.endpoint_id, e]));
@@ -343,7 +393,7 @@ export default function Node3Page({ api, endpoints, go }: { api: Api; endpoints:
 
   return (
     <>
-      <PageHead title={t.pageNode3} actions={<Button variant="ghost" icon={Database} onClick={() => setShowData(true)}>{t.inputDataBtn}</Button>} />
+      <PageHead title={t.pageNode3} actions={<Button variant="ghost" icon={Database} onClick={() => setShowData(true)}>{t.sourceData}</Button>} />
 
       <section aria-label={t.reportSectionAria} className="grid gap-3.5 rounded-xl border border-line bg-surface p-[18px]">
         <form
@@ -371,21 +421,7 @@ export default function Node3Page({ api, endpoints, go }: { api: Api; endpoints:
           />
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-3 pb-2.5 pl-4">
             <span className="text-[13px] text-ink-3">{t.scopeLabel}</span>
-            <div role="radiogroup" aria-label={t.scopeAria} className="inline-flex max-w-full flex-wrap rounded-full border border-line bg-sunken p-0.5">
-              {scopes.map(([value, text, name]) => (
-                <button
-                  key={text}
-                  type="button"
-                  role="radio"
-                  aria-checked={limit === value}
-                  aria-label={name}
-                  onClick={() => setLimit(value)}
-                  className={cx("rounded-full px-3 py-0.5 text-[13px]", limit === value ? "bg-surface font-semibold text-ink shadow-sm" : "text-ink-2")}
-                >
-                  {text}
-                </button>
-              ))}
-            </div>
+            <ScopePicker value={limit} onChange={setLimit} />
             <span className="text-[13px] text-ink-3">{t.selectLlm}</span>
             <EndpointChips
               endpoints={endpoints}
@@ -495,7 +531,7 @@ export default function Node3Page({ api, endpoints, go }: { api: Api; endpoints:
         </section>
       )}
 
-      {showData && <DataDrawer result={first} onClose={() => setShowData(false)} />}
+      {showData && <SourceDataDrawer api={api} limit={limit} onLimit={setLimit} onClose={() => setShowData(false)} />}
     </>
   );
 }

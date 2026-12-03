@@ -33,7 +33,7 @@ export default function KeyGate({ verify, onAccepted }: Props) {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center bg-rail px-4 text-[14.5px]">
+    <main className="grid min-h-[calc(100vh/var(--z,1))] place-items-center bg-rail px-4 text-[14.5px]">
       <form onSubmit={submit} className="grid w-full max-w-sm gap-4 rounded-2xl bg-surface p-7">
         <div className="flex items-start justify-between gap-2.5">
           <div className="flex items-center gap-2.5">

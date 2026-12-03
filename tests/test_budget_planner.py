@@ -1,14 +1,33 @@
 """Unit tests for AdaptiveBudgetPlanner (vLLM-free logic behind Lane 3 scheduler)."""
 import json
+from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 
 from src.proposer.adapter import AdaptiveProposerAdapter
+from src.proposer.controller import BudgetDecision, CostProfile
 from src.server.budget_planner import AdaptiveBudgetPlanner, StepPlan
 
 
+@pytest.fixture(autouse=True)
+def _full_step_telemetry(monkeypatch):
+    """These tests read the per-request step records, i.e. ADAPTIVE_STEP_TELEMETRY_MODE=full."""
+    monkeypatch.setattr("src.server.budget_planner.DEFAULT_STEP_TELEMETRY_MODE", "full")
+
+
+
+# Measured-style step costs (ms): K3 is the best budget at alpha 0.85 and no budget pays (speedup <= 1.05)
+# once one 0/3 verification drops the geometric-MLE alpha to ~0.55. Controllers never decide without costs.
+PLANNER_COSTS = {(0, 1): 20.0, (1, 1): 30.0, (2, 1): 36.0, (3, 1): 39.0, (4, 1): 48.0}
+# The packaged measured A10 engine-step profile, as the serving runner passes it through FLEXSDS_PROFILE_PATH.
+A10_STEP_PROFILE = sorted((Path(__file__).resolve().parents[1] / "src" / "flexsds" / "profiles")
+                          .glob("profile_sm_86_remote_a10_step_*.json"))[0]
+
+
 def make_planner(initial_alpha=0.85, **kwargs) -> AdaptiveBudgetPlanner:
-    adapter = AdaptiveProposerAdapter(controller_kwargs={"initial_alpha": initial_alpha})
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"initial_alpha": initial_alpha,
+                                                         "cost_profile": CostProfile(matrix=PLANNER_COSTS)})
     return AdaptiveBudgetPlanner(adapter=adapter, **kwargs)
 
 
@@ -173,6 +192,7 @@ def test_from_env_reads_configuration(tmp_path):
         "ADAPTIVE_MAX_K": "3",
         "ADAPTIVE_MIN_BATCH_K": "1",
         "ADAPTIVE_PER_REQUEST": "1",
+        "FLEXSDS_PROFILE_PATH": str(A10_STEP_PROFILE),
     }
 
     planner = AdaptiveBudgetPlanner.from_env(env)
@@ -208,10 +228,16 @@ def decision_planner(decisions, **kwargs):
     return planner
 
 
+@dataclass
+class NodeDecision(BudgetDecision):
+    """A decision carrying its own planned node count and topology name, which the planner reads if present."""
+    topology_name: str = "T0"
+    num_nodes: int = 0
+
+
 def tree_decision(name, n):
-    from src.proposer.tree_adaptive import TreeAdaptiveDecision
-    return TreeAdaptiveDecision(k=n, num_nodes=n, topology_name=name,
-                                alpha_ema=0.8, expected_tokens=2.0, reason="contract")
+    return NodeDecision(k=n, num_nodes=n, topology_name=name,
+                        alpha_ema=0.8, expected_tokens=2.0, reason="contract")
 
 
 def test_heterogeneous_planned_nodes_are_separate_from_capped_scalar_k():
@@ -300,8 +326,7 @@ def test_normalization_preserves_legacy_aggregate_after_feedback():
     assert final["last_planned_decision"]["acceptance_rate_ema"] == 0.85
 
 
-def test_required_v02_fields_and_catalog_are_detached(tmp_path):
-    from src.proposer.tree_adaptive import get_tree_topology
+def test_required_v02_fields_and_topology_copies_are_detached(tmp_path):
     steps = tmp_path / "steps.jsonl"
     planner = decision_planner({"r": tree_decision("T8", 8)}, step_telemetry_path=str(steps))
     planner.plan_step(["r"], 1, 0.1, free_vram_mb=None)
@@ -316,33 +341,19 @@ def test_required_v02_fields_and_catalog_are_detached(tmp_path):
     assert final["selected_topology"]["parent_indices"] is None
     final["selected_topology"]["name"] = "changed"
     assert record["selected_topology"]["name"] == "T8"
-    assert get_tree_topology("T8").parent_indices[1] == 0
 
 
-def test_canonical_serving_does_not_import_future_tree():
-    import subprocess
-    import sys
-    from pathlib import Path
-    code = '''
-import sys
-class BlockTree:
-    def find_spec(self, fullname, path=None, target=None):
-        if "tree_adaptive" in fullname or "tree_topology" in fullname:
-            raise AssertionError("canonical serving imported " + fullname)
-sys.meta_path.insert(0, BlockTree())
-from src.server.budget_planner import AdaptiveBudgetPlanner
-p = AdaptiveBudgetPlanner()
-for rid, alpha in [("two", .7), ("four", .95), ("zero", .4)]:
-    p.adapter.start_request(rid, initial_alpha=alpha)
-plan = p.plan_step(["two", "four", "zero"], 3, .1)
-assert plan.per_request_k == {"two": 2, "four": 4, "zero": 0}
-assert plan.batch_k == 4
-assert all(r["selected_topology"] is None for r in p._last_decisions.values())
-assert all(r["tree_execution_verified"] is False for r in p._last_decisions.values())
-'''
-    result = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
-                            capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
+def test_canonical_serving_plans_scalar_k_without_a_topology():
+    # measured-style costs: K2 pays best at alpha .7, K4 at .95, nothing pays at .4
+    costs = {(0, 1): 20.0, (1, 1): 30.0, (2, 1): 32.0, (3, 1): 40.0, (4, 1): 44.0}
+    p = AdaptiveBudgetPlanner(adapter=AdaptiveProposerAdapter(controller_kwargs={"cost_profile": CostProfile(matrix=costs)}))
+    for rid, alpha in [("two", .7), ("four", .95), ("zero", .4)]:
+        p.adapter.start_request(rid, initial_alpha=alpha)
+    plan = p.plan_step(["two", "four", "zero"], 3, .1)
+    assert plan.per_request_k == {"two": 2, "four": 4, "zero": 0}
+    assert plan.batch_k == 4
+    assert all(r["selected_topology"] is None for r in p._last_decisions.values())
+    assert all(r["tree_execution_verified"] is False for r in p._last_decisions.values())
 
 
 def test_heterogeneous_two_four_zero_contract():
@@ -381,7 +392,10 @@ def test_step_io_failure_does_not_change_budget_or_feedback(tmp_path, caplog):
 
 def test_planned_ema_and_effective_alpha_have_distinct_scalar_sources(tmp_path):
     path = tmp_path / "steps.jsonl"
-    planner = make_planner(step_telemetry_path=str(path))
+    # legacy_ratio: the decision alpha is the bias-corrected EMA (the default with a cost matrix is geometric_mle)
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"initial_alpha": 0.85, "alpha_estimator": "legacy_ratio",
+                                                         "cost_profile": CostProfile(matrix=PLANNER_COSTS)})
+    planner = AdaptiveBudgetPlanner(adapter=adapter, step_telemetry_path=str(path))
     planner.plan_step(["r"], 1, 0.1)
     planner.record_verification("r", 3, 0)
     plan = planner.plan_step(["r"], 1, 0.1)
@@ -395,7 +409,7 @@ def test_planned_ema_and_effective_alpha_have_distinct_scalar_sources(tmp_path):
 
 def test_real_scalar_controller_is_used_after_metadata_transport():
     from src.proposer.controller import AdaptiveDraftController
-    planner = AdaptiveBudgetPlanner.from_env({})
+    planner = AdaptiveBudgetPlanner.from_env({"FLEXSDS_PROFILE_PATH": str(A10_STEP_PROFILE)})
     planner.plan_step(["r"], 1, 0.1)
     controller = planner.adapter.get_controller("r")
     assert type(controller) is AdaptiveDraftController

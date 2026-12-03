@@ -249,7 +249,17 @@ def test_non_eagle_dry_run_returns_supported_error_before_runner(models, monkeyp
     assert 'Not supported yet: Independent draft model' in capsys.readouterr().out
 
 
-def test_wizard_displays_and_saves_exact_selected_legacy_version(models, tmp_path, monkeypatch, capsys):
+
+@pytest.fixture
+def calibrated_gpu(monkeypatch):
+    """Every endpoint needs a calibrated GPU; these synthetic checkpoints can never match a measured profile,
+    so the profile lookup reports one (static serving does not load it at runtime)."""
+    calibrated = lambda *a, **kw: (object(), "profile_calibrated_for_test.json")
+    monkeypatch.setattr("flexsds.cli.main.load_profile_for_hardware", calibrated)
+    monkeypatch.setattr("flexsds.cli.wizard.load_profile_for_hardware", calibrated)
+
+
+def test_wizard_displays_and_saves_exact_selected_legacy_version(models, tmp_path, monkeypatch, capsys, calibrated_gpu):
     from flexsds.cli import wizard
     from flexsds.core.hardware import HardwareInfo
     target, draft, tensors = models
@@ -301,7 +311,8 @@ def test_oom_override_preserves_hard_failures(models):
     (True, False, 0),   # CLI contract: an unsafe preview prints "Launch blocked", still shows the command
     (True, True, 0),
 ])
-def test_cli_oom_requires_explicit_override_and_forwards_limits(models, monkeypatch, dry_run, override, expected):
+def test_cli_oom_requires_explicit_override_and_forwards_limits(models, monkeypatch, dry_run, override, expected,
+                                                               calibrated_gpu):
     from unittest.mock import Mock
     from flexsds.cli import main as cli
     from flexsds.core.hardware import HardwareInfo
@@ -335,7 +346,7 @@ def test_only_environment_reasons_allow_a_preview():
 
 
 @pytest.mark.parametrize('action', ['adjust', 'continue', 'cancel'])
-def test_wizard_oom_choices_and_recalculation(models, tmp_path, monkeypatch, action):
+def test_wizard_oom_choices_and_recalculation(models, tmp_path, monkeypatch, action, calibrated_gpu):
     import io
     from flexsds.cli import wizard
     from flexsds.core.hardware import HardwareInfo

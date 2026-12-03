@@ -1,22 +1,10 @@
 "use client";
 
-import { Pill } from "@/components/ui";
 import type { InvoicePayload } from "@/lib/api";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
-function LineCheck({ value }: { value: boolean | null | undefined }) {
-  const { t } = useI18n();
-  if (value === true) return <Pill tone="good">{t.invLineMatch}</Pill>;
-  if (value === false) return <Pill tone="warn">{t.invLineMismatch}</Pill>;
-  return <span className="text-ink-3">—</span>;
-}
-
-export default function InvoiceDetail({ invoice, itemLines, invoiceSum }: {
-  invoice: InvoicePayload;
-  itemLines?: (boolean | null)[];
-  invoiceSum?: boolean | null;
-}) {
+export default function InvoiceDetail({ invoice }: { invoice: InvoicePayload }) {
   const { lang, t } = useI18n();
   const fields: [keyof InvoicePayload, string, string][] = [
     ["seller", "name", t.invSeller],
@@ -54,11 +42,7 @@ export default function InvoiceDetail({ invoice, itemLines, invoiceSum }: {
       </dl>
 
       <div className="grid gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-[14px] font-semibold">{t.invItemsTitle(invoice.items.length)}</h3>
-          {invoiceSum === true && <Pill tone="good">{t.invSumMatch}</Pill>}
-          {invoiceSum === false && <Pill tone="warn">{t.invSumMismatch}</Pill>}
-        </div>
+        <h3 className="text-[14px] font-semibold">{t.invItemsTitle(invoice.items.length)}</h3>
         {invoice.items.length === 0 ? (
           <p className="text-ink-3">{t.invNoItems}</p>
         ) : (
@@ -71,7 +55,6 @@ export default function InvoiceDetail({ invoice, itemLines, invoiceSum }: {
                   <th className="py-1.5 pr-3 text-right font-semibold">{t.invQtyCol}</th>
                   <th className="py-1.5 pr-3 text-right font-semibold">{t.invUnitPriceCol}</th>
                   <th className="py-1.5 pr-3 text-right font-semibold">{t.invLineTotalCol}</th>
-                  {itemLines && <th className="py-1.5 font-semibold">{t.invCheckCol}</th>}
                 </tr>
               </thead>
               <tbody className="num">
@@ -82,7 +65,6 @@ export default function InvoiceDetail({ invoice, itemLines, invoiceSum }: {
                     <td className="py-1.5 pr-3 text-right">{formatNumber(item.quantity?.value, lang)}</td>
                     <td className="py-1.5 pr-3 text-right">{formatMoney(item.unit_price?.value, item.unit_price?.currency, lang)}</td>
                     <td className="py-1.5 pr-3 text-right">{formatMoney(item.line_total?.value, item.line_total?.currency, lang)}</td>
-                    {itemLines && <td className="py-1.5"><LineCheck value={itemLines[index]} /></td>}
                   </tr>
                 ))}
               </tbody>

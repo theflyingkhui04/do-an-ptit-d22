@@ -1,0 +1,186 @@
+{
+  "schema_version": "flexsds-bench-summary-v1",
+  "campaign": {
+    "schema_version": "flexsds-bench-v1",
+    "campaign_id": "flexsds-r6v2-t4-w3c1",
+    "commit": "6a651517df70c21eb9f766f9c6fc12f1f63f5e33",
+    "mode": "fast",
+    "gpus": [
+      "T4"
+    ],
+    "workloads": [
+      "W3"
+    ],
+    "lanes": [
+      "vanilla",
+      "static",
+      "adaptive"
+    ],
+    "concurrencies": [
+      1
+    ],
+    "target_model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
+    "draft_model": "duckhoi/qwen2.5-7b-eagle3.1-speculator",
+    "draft_method": "eagle3",
+    "static_k": 3,
+    "adaptive_max_k": 4,
+    "match_adaptive_runtime": true,
+    "disable_prefix_caching": true,
+    "use_heterogeneous_vocab": false,
+    "vllm_runtime": "vllm-0.30.0-plus-backport-55708",
+    "warmup": 3,
+    "repeats": 5,
+    "num_requests": 32,
+    "sample_policy": "cycle-rotate",
+    "lifecycle": "one-container-per-gpu",
+    "total_cells": 3,
+    "total_measured_requests": 480,
+    "cells": [
+      {
+        "key": "T4__vanilla__W3__c1",
+        "gpu": "T4",
+        "modal_gpu": "T4",
+        "dtype_profile": "fp16-fallback",
+        "environment_profile": "modal-t4-v1",
+        "lane": "vanilla",
+        "workload": "W3",
+        "concurrency": 1,
+        "max_model_len": 4096,
+        "timeout_s": 120,
+        "vllm_runtime": "backport-55708"
+      },
+      {
+        "key": "T4__static__W3__c1",
+        "gpu": "T4",
+        "modal_gpu": "T4",
+        "dtype_profile": "fp16-fallback",
+        "environment_profile": "modal-t4-v1",
+        "lane": "static",
+        "workload": "W3",
+        "concurrency": 1,
+        "max_model_len": 4096,
+        "timeout_s": 120,
+        "vllm_runtime": "backport-55708"
+      },
+      {
+        "key": "T4__adaptive__W3__c1",
+        "gpu": "T4",
+        "modal_gpu": "T4",
+        "dtype_profile": "fp16-fallback",
+        "environment_profile": "modal-t4-v1",
+        "lane": "adaptive",
+        "workload": "W3",
+        "concurrency": 1,
+        "max_model_len": 4096,
+        "timeout_s": 120,
+        "vllm_runtime": "backport-55708"
+      }
+    ]
+  },
+  "scientific_status": "VALID",
+  "selected_attempts": [
+    "D:\\do-an-ptit-d22\\experiments\\runs\\flexsds_bench\\flexsds-r6v2-t4-w3c1\\attempts\\flexsds-r6v2-t4-w3c1-T4-vanilla-W3-c1-a001",
+    "D:\\do-an-ptit-d22\\experiments\\runs\\flexsds_bench\\flexsds-r6v2-t4-w3c1\\attempts\\flexsds-r6v2-t4-w3c1-T4-static-W3-c1-a001",
+    "D:\\do-an-ptit-d22\\experiments\\runs\\flexsds_bench\\flexsds-r6v2-t4-w3c1\\attempts\\flexsds-r6v2-t4-w3c1-T4-adaptive-W3-c1-a001"
+  ],
+  "all_attempts": {
+    "T4__vanilla__W3__c1": [
+      "flexsds-r6v2-t4-w3c1-T4-vanilla-W3-c1-a001"
+    ],
+    "T4__static__W3__c1": [
+      "flexsds-r6v2-t4-w3c1-T4-static-W3-c1-a001"
+    ],
+    "T4__adaptive__W3__c1": [
+      "flexsds-r6v2-t4-w3c1-T4-adaptive-W3-c1-a001"
+    ]
+  },
+  "cells": [
+    {
+      "lane": "vanilla",
+      "workload": "W3",
+      "concurrency": 1,
+      "gpu": "Tesla T4",
+      "n_runs": 5,
+      "ttft_p50": 139.011,
+      "tpot_p50": 26.492,
+      "tpot_p95": 27.51,
+      "e2e_p50": 13432.533,
+      "alpha": "N/A",
+      "tau": "N/A",
+      "vram_peak_mb": 13018.19,
+      "throughput": 37.25,
+      "speedup_vs_vanilla": 1.0,
+      "variance_flag": false,
+      "commit": "6a651517df70c21eb9f766f9c6fc12f1f63f5e33",
+      "timestamp": "2026-12-01T18:34:29.005012+00:00",
+      "_experiment_id": "flexsds-r6v2-t4-w3c1",
+      "_dataset_version": "w3.m1_03.v2",
+      "_workload_file_sha256": "57341b0fc8c2ebbdfcfc579a6343aea66b08ca11fe2bfed5bc53a2bd49f5d83b",
+      "_tpot_min": 26.389,
+      "_tpot_max": 26.908,
+      "_variance_ratio": 1.96,
+      "_total_requests": 160,
+      "gpu_tier": "T4",
+      "modal_gpu": "T4",
+      "attempt_id": "flexsds-r6v2-t4-w3c1-T4-vanilla-W3-c1-a001"
+    },
+    {
+      "lane": "static",
+      "workload": "W3",
+      "concurrency": 1,
+      "gpu": "Tesla T4",
+      "n_runs": 5,
+      "ttft_p50": 181.434,
+      "tpot_p50": 19.176,
+      "tpot_p95": 20.893,
+      "e2e_p50": 9807.826,
+      "alpha": 0.2572246564791199,
+      "tau": 1.7716739694373596,
+      "vram_peak_mb": 13052.19,
+      "throughput": 50.77,
+      "speedup_vs_vanilla": 1.381518565,
+      "variance_flag": false,
+      "commit": "6a651517df70c21eb9f766f9c6fc12f1f63f5e33",
+      "timestamp": "2026-12-01T18:34:29.040016+00:00",
+      "_experiment_id": "flexsds-r6v2-t4-w3c1",
+      "_dataset_version": "w3.m1_03.v2",
+      "_workload_file_sha256": "57341b0fc8c2ebbdfcfc579a6343aea66b08ca11fe2bfed5bc53a2bd49f5d83b",
+      "_tpot_min": 18.861,
+      "_tpot_max": 19.364,
+      "_variance_ratio": 2.62,
+      "_total_requests": 160,
+      "gpu_tier": "T4",
+      "modal_gpu": "T4",
+      "attempt_id": "flexsds-r6v2-t4-w3c1-T4-static-W3-c1-a001"
+    },
+    {
+      "lane": "adaptive",
+      "workload": "W3",
+      "concurrency": 1,
+      "gpu": "Tesla T4",
+      "n_runs": 5,
+      "ttft_p50": 168.871,
+      "tpot_p50": 20.105,
+      "tpot_p95": 21.77,
+      "e2e_p50": 10364.629,
+      "alpha": 0.26121239744758434,
+      "tau": 1.747375513486492,
+      "vram_peak_mb": 13052.19,
+      "throughput": 48.34,
+      "speedup_vs_vanilla": 1.317682169,
+      "variance_flag": false,
+      "commit": "6a651517df70c21eb9f766f9c6fc12f1f63f5e33",
+      "timestamp": "2026-12-01T18:34:29.074712+00:00",
+      "_experiment_id": "flexsds-r6v2-t4-w3c1",
+      "_dataset_version": "w3.m1_03.v2",
+      "_workload_file_sha256": "57341b0fc8c2ebbdfcfc579a6343aea66b08ca11fe2bfed5bc53a2bd49f5d83b",
+      "_tpot_min": 19.779,
+      "_tpot_max": 20.32,
+      "_variance_ratio": 2.69,
+      "_total_requests": 160,
+      "gpu_tier": "T4",
+      "modal_gpu": "T4",
+      "attempt_id": "flexsds-r6v2-t4-w3c1-T4-adaptive-W3-c1-a001"
+    }
+  ]
+}

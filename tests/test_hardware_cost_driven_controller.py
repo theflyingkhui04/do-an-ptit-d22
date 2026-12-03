@@ -5,14 +5,11 @@ import json
 from pathlib import Path
 
 import pytest
+from tests._runtime_profiles import a10_runtime_profile
 
 A10G_PROFILE_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "src"
-    / "flexsds"
-    / "profiles"
-    / "profile_sm_86_remote_a10g_fcda5486b12d.json"
-)
+    Path(__file__).resolve().parent / "fixtures" / "profiles" / "a10_component_calibration.json"
+)  # A10 component calibration (a copy of the campaign evidence kept on develop; no longer packaged)
 
 
 def test_inspect_monotonicity_detects_a10g_small_batch_inversions():
@@ -211,13 +208,14 @@ def test_planner_from_env_records_cost_driven_telemetry_and_warns_non_monotonic(
     with caplog.at_level(logging.WARNING, logger="src.server.budget_planner"):
         planner = AdaptiveBudgetPlanner.from_env(
             {
-                "FLEXSDS_PROFILE_PATH": str(A10G_PROFILE_PATH),
+                "FLEXSDS_PROFILE_PATH": str(a10_runtime_profile()),
                 "ADAPTIVE_STEP_TELEMETRY_PATH": str(step_path),
                 "ADAPTIVE_CONTROLLER_KWARGS": json.dumps({"initial_alpha": 0.70}),
             }
         )
 
-    assert "non-monotonic" in caplog.text.lower()
+    # Runtime (engine-step) profiles are non-decreasing in K by construction (design §15), so no warning.
+    assert "non-monotonic" not in caplog.text.lower()
 
     plan_b1 = planner.plan_step(["req-a"], batch_size=1, kv_usage=0.1, free_vram_mb=16000.0)
     plan_b32 = planner.plan_step(["req-b"], batch_size=32, kv_usage=0.1, free_vram_mb=16000.0)
@@ -236,7 +234,7 @@ def test_planner_from_env_records_cost_driven_telemetry_and_warns_non_monotonic(
     assert rec_b1["cost_k_ms"] > 0
     assert rec_b1["cost_baseline_ms"] > 0
     assert rec_b1["cost_ref_ms"] > 0
-    assert rec_b1["non_monotonic_cost"] is True
+    assert rec_b1["non_monotonic_cost"] is False
 
     assert rec_b32["decision_policy"] == "cost_model"
     assert rec_b32["scalar_runtime_budget"] == 0
@@ -251,7 +249,7 @@ def test_planner_max_k_ceiling_excludes_unexecutable_k_from_cost_model_search(tm
     step_path = tmp_path / "serving_steps.jsonl"
     planner = AdaptiveBudgetPlanner.from_env(
         {
-            "FLEXSDS_PROFILE_PATH": str(A10G_PROFILE_PATH),
+            "FLEXSDS_PROFILE_PATH": str(a10_runtime_profile()),
             "ADAPTIVE_MAX_K": "4",
             "ADAPTIVE_STEP_TELEMETRY_PATH": str(step_path),
             "ADAPTIVE_CONTROLLER_KWARGS": json.dumps({"initial_alpha": 0.90}),
@@ -295,11 +293,3 @@ def test_cost_driven_handles_nan_alpha_safely_without_crashing():
     assert decision.k == 0
     assert math.isfinite(decision.alpha_ema)
     assert decision.speedup == 1.0
-
-
-def test_tree_adaptive_decision_does_not_inherit_threshold_policy():
-    """Adversarial check: TreeAdaptiveDecision không bị kế thừa nhầm decision_policy='threshold'."""
-    from src.proposer.tree_adaptive import TreeAdaptiveDecision
-
-    dec = TreeAdaptiveDecision(k=4, alpha_ema=0.8, expected_tokens=2.5, reason="tree")
-    assert dec.decision_policy is None

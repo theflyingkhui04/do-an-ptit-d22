@@ -416,21 +416,21 @@ class BenchmarkWorkloadAdapterTests(unittest.TestCase):
             canonical_root
             / "experiments"
             / "configs"
-            / "w1"
+            / "w1_v3"
             / "node1_chat_requests.jsonl"
         )
         w2_path = (
             canonical_root
             / "experiments"
             / "configs"
-            / "w2"
+            / "w2_v2"
             / "chat_requests.jsonl"
         )
         w3_path = (
             canonical_root
             / "experiments"
             / "configs"
-            / "w3"
+            / "w3_v2"
             / "chat_requests.jsonl"
         )
 
@@ -453,44 +453,24 @@ class BenchmarkWorkloadAdapterTests(unittest.TestCase):
         self.assertEqual(len(w2), 12)
         self.assertEqual(len(w3), 12)
 
-        self.assertEqual(w1[0]["request"]["max_tokens"], 1024)
+        self.assertEqual(w1[0]["request"]["max_tokens"], 3072)
         self.assertEqual(w2[0]["request"]["max_tokens"], 96)
-        self.assertEqual(w3[0]["request"]["max_tokens"], 192)
+        self.assertEqual(w3[0]["request"]["max_tokens"], 768)
         self.assertEqual(
             w1_integrity.actual_sha256,
-            "0de2387c4e6a8c39523bf869788a55ee7487c6a32318a949ce22e1f8f7b17360",
+            "0b7474f99637a1291a53c17a2553514d55922a5d19434ff5523a8b36c1bdd611",
         )
         self.assertEqual(
             w2_integrity.actual_sha256,
-            "9acc38d38f410cc2261fac963d74648180c8ec3fdef249143952ca1dee8da2c2",
+            "bc26be01a4f5a813a4f6e843e2533e2f56d2e663918be2bd0e7b231e6385685c",
         )
         self.assertEqual(
             w3_integrity.actual_sha256,
-            "40ef62c105803365215f115c6aeacb85b5fe14ea2f8e48ce151aabe86b89d648",
+            "57341b0fc8c2ebbdfcfc579a6343aea66b08ca11fe2bfed5bc53a2bd49f5d83b",
         )
         self.assertEqual(
             w1[0]["request"]["response_format"],
             {"type": "json_object"},
-        )
-
-
-
-    def test_launchers_pin_vllm_generation_config(self) -> None:
-        vanilla = REPO_ROOT / "scripts" / "launch_lane1_vanilla.sh"
-        static = REPO_ROOT / "scripts" / "launch_lane2_static.sh"
-
-        if not (vanilla.exists() and static.exists()):
-            self.skipTest("run this test after copying the files into the repo")
-
-        vanilla_text = vanilla.read_text(encoding="utf-8")
-        static_text = static.read_text(encoding="utf-8")
-
-        self.assertIn("--generation-config vllm", vanilla_text)
-        self.assertIn("--generation-config vllm", static_text)
-        self.assertIn("--served-model-name qwen2.5-7b-vanilla", vanilla_text)
-        self.assertIn(
-            "--served-model-name qwen2.5-7b-static-draft",
-            static_text,
         )
 
 

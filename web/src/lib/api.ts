@@ -142,6 +142,7 @@ export interface JobResult {
   ocr?: { text: string; kind?: string; engine?: string; marks_stripped?: boolean; latency_ms?: number };
   runs?: Record<string, RunReport>;
   stored_endpoint?: string;
+  already_saved?: string;
   stored_from_fallback?: boolean;
   invoice?: InvoicePayload;
   grounding?: { checked_fields: number; grounded_fields: number; ungrounded_fields: string[] };
@@ -224,6 +225,12 @@ export interface ChartSpec {
   title: string;
 }
 
+// The tables a report of a scope would be written from (no model call).
+export interface ReportData {
+  scope: { limit: number | null; invoice_count: number; label: string };
+  tables: DataTable[];
+}
+
 export interface ReportResult {
   request: string;
   scope: { limit: number | null; invoice_count: number; label: string };
@@ -285,28 +292,6 @@ export interface SpeedResult {
   cells: BenchCell[];
 }
 
-export interface ChainRow {
-  endpoint_id: string;
-  name: string;
-  timings_ms: { node1: number; node2: number; node3: number };
-  total_ms: number;
-  node1: RunReport;
-  invoice: InvoicePayload | null;
-  questions: (QuestionResult & { question_id: string })[];
-  report: Node3Report;
-  number_check: { numbers: number; ungrounded: string[] };
-  same_as_baseline: { node1: boolean; node2: boolean; node3: boolean } | null;
-}
-
-export interface ChainResult {
-  kind: "chain";
-  live: boolean;
-  sample_id: string;
-  ocr_ms: number | null;
-  baseline: string | null;
-  endpoints: ChainRow[];
-}
-
 export type BenchStatus = "queued" | "running" | "done" | "failed" | "interrupted";
 
 export interface BenchConfig {
@@ -316,7 +301,7 @@ export interface BenchConfig {
   loads?: number[];
   requests?: number;
   repeats?: number;
-  sample_id?: string;
+  warmup?: number;
 }
 
 export interface BenchRun {
@@ -325,7 +310,7 @@ export interface BenchRun {
   status: BenchStatus;
   config: BenchConfig;
   progress: { done?: number; total?: number };
-  result: SpeedResult | ChainResult | Record<string, never>;
+  result: SpeedResult | { kind?: undefined }; // empty until it ends
   error: string | null;
   created_at: string;
 }
@@ -344,6 +329,7 @@ export interface Api {
   invoice(invoiceId: string): Promise<InvoiceDetail>;
   ask(question: string, endpointId: string): Promise<QuestionResult>;
   report(endpointId: string, request: string, limit: number | null): Promise<ReportResult>;
+  reportData(limit: number | null): Promise<ReportData>;
   startBench(config: BenchConfig): Promise<{ run_id: string }>;
   bench(runId: string): Promise<BenchRun>;
   benches(): Promise<{ runs: BenchRun[] }>;
@@ -430,6 +416,7 @@ export function createApi(baseUrl: string, getKey: () => string | null): Api {
     ask: (question, endpointId) => call("/api/questions", json("POST", { question, endpoint_id: endpointId })),
     report: (endpointId, request, limit) =>
       call("/api/reports", json("POST", { endpoint_id: endpointId, request, limit })),
+    reportData: (limit) => call<ReportData>(limit === null ? "/api/report-data" : `/api/report-data?limit=${limit}`),
     startBench: (config) => call("/api/bench", json("POST", config)),
     bench: (runId) => call<BenchRun>(`/api/bench/${id(runId)}`),
     benches: () => call("/api/bench"),

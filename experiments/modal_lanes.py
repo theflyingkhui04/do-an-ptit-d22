@@ -39,7 +39,7 @@ EAGLE_DRAFT_MODEL = "duckhoi/qwen2.5-7b-eagle3.1-speculator"
 EAGLE_SERVED_MODEL = "qwen2.5-7b-eagle3-draft"
 
 # HuggingFace commit hashes pinned from the first download into ptit-model-cache
-# (experiments/runs/m3_00/20261024-m300-setup/weights_manifest.json).
+# (experiments/runs/m3_00/20261024-m300-setup/weights_manifest.json, kept on the develop branch).
 TARGET_REVISION: str | None = "b25037543e9394b818fdfca67ab2a00ecc7dd641"
 DRAFT_REVISION: str | None = "7ae557604adf67be50417f59c2c2f167def9a775"
 # M3-04 final export: step 15000, HF release v0.3.0-epoch3 (M3-04 worklog §4).
@@ -268,16 +268,14 @@ def lane_env(lane: str, run_id: str) -> dict[str, str]:
 # --------------------------------------------------------------------------
 L4_ENVIRONMENT_PROFILE = "m3-l4-modal-v1"
 
-# Same frozen workload artifacts as the canonical M2-04 campaign (experiments/run_m2_campaign.py).
+# Frozen W2 and W3 packages of the benchmark loops (the M1-03 v2 redesign).
 BENCH_WORKLOADS = {
-    "W1": "experiments/configs/w1/node1_chat_requests.jsonl",
     "W2": "experiments/configs/w2_v2/chat_requests.jsonl",
     "W3": "experiments/configs/w3_v2/chat_requests.jsonl",
 }
-# [M5-01] Accepted for single cells but not part of the M2/M3 campaign loops.
-# W1_V2 requests need a server deployed with PTIT_MAX_MODEL_LEN=8192.
+# [M5-01] W1 of the final product, outside the M2/M3 campaign loops; its requests need a server
+# deployed with PTIT_MAX_MODEL_LEN=8192.
 CANDIDATE_WORKLOADS = {
-    "W1_V2": "experiments/configs/w1_v2/node1_chat_requests.jsonl",
     # [M5-01 canonical flow] library OCR text without Vietnamese marks
     "W1_V3": "experiments/configs/w1_v3/node1_chat_requests.jsonl",
 }
@@ -290,12 +288,11 @@ def workload_file(workload: str) -> str:
     return ALL_WORKLOADS[workload]
 
 
-# [M5-01] Serving needs that differ from the M2/M3 contract. W1_V2 prompts are
-# ~2k tokens with max_tokens 3072, and outputs reach ~2.1k tokens: a 4096
+# [M5-01] Serving needs that differ from the M2/M3 contract. W1_V3 prompts carry a
+# whole receipt with max_tokens 3072, and outputs reach ~2k tokens: a 4096
 # context is too short and the harness default timeout (120 s) is close to a
 # c=32 request. Its campaign uses the same patched vLLM runtime as M3-05.
 WORKLOAD_SERVING: dict[str, dict[str, Any]] = {
-    "W1_V2": {"max_model_len": 8192, "timeout_s": 600, "vllm_runtime": "backport-55708"},
     "W1_V3": {"max_model_len": 8192, "timeout_s": 600, "vllm_runtime": "backport-55708"},
 }
 
@@ -304,7 +301,7 @@ def workload_serving(workload: str) -> dict[str, Any]:
     """Server context, harness request timeout and required runtime for a workload."""
     workload_file(workload)
     serving: dict[str, Any] = {"max_model_len": DEFAULT_MAX_MODEL_LEN, "timeout_s": None, "vllm_runtime": None}
-    serving.update(WORKLOAD_SERVING.get(workload, {}))  # W1_V2/W1_V3 set a timeout; W1-W3 keep None
+    serving.update(WORKLOAD_SERVING.get(workload, {}))  # W1_V3 sets a timeout; W2 and W3 keep None
     return serving
 
 
@@ -368,7 +365,8 @@ def bench_harness_args(
 ) -> list[str]:
     """benchmark_harness arguments for one cell against a Modal lane.
 
-    Mirrors the canonical M2-04 command (run_m2_campaign.build_plan) and only swaps
+    Mirrors the canonical M2-04 command (run_m2_campaign.build_plan, kept on the develop
+    branch) and only swaps
     the endpoint and environment profile. The proxy token is passed through the
     OPENAI_API_KEY environment variable, never on the command line.
     """

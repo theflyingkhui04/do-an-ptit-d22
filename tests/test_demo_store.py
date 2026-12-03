@@ -212,84 +212,7 @@ class FakeStorage:
         self.uploads[path] = (len(data), content_type)
 
 
-def test_seed_rows_point_to_devset_images():
-    import seed_demo_db as seed
-
-    from src.pipeline.text_normalize import has_vietnamese_marks
-
-    assert seed.DEFAULT_VALIDATED == Path("experiments/runs/m5_01/m5_01_v3_adaptive/validated_outputs.jsonl")
-    assert "W1_v3" in seed.SEED_NOTES and "m5_01_v3_adaptive" in seed.SEED_NOTES
-    rows = seed.load_validated(REPO_ROOT / seed.DEFAULT_VALIDATED)
-    assert len(rows) == 25 and {r["lane"] for r in rows} == {"adaptive"}
-    for row in rows:
-        assert (REPO_ROOT / row["payload"]["source"]["image_path"]).is_file()
-        assert not has_vietnamese_marks(json.dumps(row["payload"], ensure_ascii=False))
-    assert len(seed.load_validated(REPO_ROOT / seed.W1_V2_VALIDATED)) == 29  # old seed kept for the old question set
-    assert seed.storage_path_for("data/processed/m0_04_mcocr_devset/images/a.jpg") == "devset/a.jpg"
-
-
-@needs_db
-def test_seed_is_idempotent_and_uploads_each_image(pg):
-    import seed_demo_db as seed
-
-    rows = seed.load_validated(REPO_ROOT / seed.DEFAULT_VALIDATED)
-    storage = FakeStorage()
-    first = seed.seed(pg, rows, storage=storage)
-    assert first == {"rows": 25, "written": 25, "skipped": 0, "images_uploaded": 25}
-    assert all(content_type == "image/jpeg" and size > 0 for size, content_type in storage.uploads.values())
-    second = seed.seed(pg, rows)
-    assert second["written"] == 0 and second["skipped"] == 25
-    assert pg.execute("SELECT count(*) FROM invoices WHERE source = 'devset'").fetchone()[0] == 25
-    assert pg.execute("SELECT count(*) FROM v_invoice_facts").fetchone()[0] == 25
-    notes = pg.execute("SELECT DISTINCT r.notes FROM invoices i JOIN extraction_runs r USING (run_id)").fetchall()
-    assert notes == [(seed.SEED_NOTES,)]
-    assert pg.execute("SELECT count(*) FROM v_item_facts").fetchone()[0] > 0
-
-
 # ---------------------------------------------------------------- API store
-@needs_db
-def test_postgres_store_jobs_invoices_and_readonly_queries(pg):
-    import psycopg
-    import seed_demo_db as seed
-    from psycopg.conninfo import make_conninfo
-
-    from src.api.store import PostgresStore
-
-    seed.seed(pg, seed.load_validated(REPO_ROOT / seed.DEFAULT_VALIDATED))
-    store = PostgresStore(DB_URL, make_conninfo(DB_URL, user="demo_reader"))
-    assert store.ping() is True
-
-    store.create_job("up_aaaaaaaaaaaa")
-    store.update_job("up_aaaaaaaaaaaa", "node1", result={"ocr": {"text": "x"}})
-    store.create_job("up_bbbbbbbbbbbb")
-    payload = payload_with_items_and_tax()
-    payload["source"].update(sample_id="up_bbbbbbbbbbbb", img_id="up_bbbbbbbbbbbb",
-                             image_path="uploads/up_bbbbbbbbbbbb.jpg")
-    run = writer.RunInfo("up_bbbbbbbbbbbb", "adaptive", "qwen2.5-7b-adaptive", "node1_extractor.v2", "web demo upload")
-    invoice_id = store.save_invoice(payload, run, storage_path="uploads/up_bbbbbbbbbbbb.jpg", latency_ms=9.5)
-    store.update_job("up_bbbbbbbbbbbb", "done", result={"invoice_id": invoice_id}, invoice_id=invoice_id)
-    assert store.mark_unfinished_interrupted() == 1
-    assert store.get_job("up_aaaaaaaaaaaa")["status"] == "interrupted"
-    assert store.get_job("up_aaaaaaaaaaaa")["result"] == {"ocr": {"text": "x"}}
-    assert store.get_job("up_bbbbbbbbbbbb")["invoice_id"] == invoice_id
-    assert store.get_job("up_missing0000") is None
-
-    listed = store.list_invoices()
-    assert len(listed) == 26 and listed[0]["invoice_id"] == invoice_id and listed[0]["source"] == "upload"
-    assert listed[0]["item_count"] == 2 and listed[0]["lane"] == "adaptive"
-    detail = store.get_invoice(invoice_id)
-    assert detail["payload"]["source"]["sample_id"] == "up_bbbbbbbbbbbb"
-    assert detail["storage_path"] == "uploads/up_bbbbbbbbbbbb.jpg" and detail["prompt_version"] == "node1_extractor.v2"
-
-    values = store.categorical_values()
-    assert values["extraction_status"] == ["partial"] and "VND" in values["currency"]
-
-    columns, rows = store.run_readonly("SELECT count(*) AS n FROM v_invoice_facts")
-    assert columns == ["n"] and rows == [[26]]
-    for bad in ("DELETE FROM invoices", "SELECT raw_json FROM invoices"):
-        with pytest.raises(psycopg.Error):
-            store.run_readonly(bad)
-    assert store.run_readonly("SELECT count(*) FROM v_item_facts")[1][0][0] > 0
 
 
 @needs_db
@@ -349,7 +272,7 @@ def test_postgres_store_endpoint_can_be_starting(pg, made_before_starting):
     if made_before_starting:  # the Supabase table created on 2026-11-12 only allowed ok/down
         pg.execute("ALTER TABLE endpoints DROP CONSTRAINT endpoints_status_check")
         pg.execute("ALTER TABLE endpoints ADD CONSTRAINT endpoints_status_check CHECK (status IN ('ok', 'down'))")
-        writer.apply_schema(pg)  # what scripts/seed_demo_db.py --apply-schema runs on an existing database
+        writer.apply_schema(pg)  # what scripts/seed_demo_db.py --apply-schema (on the develop branch) runs on an existing database
     store = PostgresStore(DB_URL)
     store.insert_endpoint({"endpoint_id": "ep_00000001", "name": "vanilla",
                            "base_url": "https://u--ptit-vllm-demo-vanilla.us-east.modal.direct/v1", "platform": "modal",
@@ -389,3 +312,30 @@ def test_store_names_for_text_filters_come_from_the_reader(pg):
     values = store.text_values()
     assert set(values) == {"seller_name", "buyer_name"}
     assert values["seller_name"] == [payload_with_items_and_tax()["seller"]["name"]]
+
+
+# ---------------------------------------------------------------- 03/12: duplicate uploads and the "Thực hiện" column
+@needs_db
+def test_postgres_store_finds_an_invoice_by_its_image(pg):
+    from src.api.store import PostgresStore
+
+    store = PostgresStore(DB_URL)
+    payload = payload_with_items_and_tax()
+    upload_id, _ = writer.insert_extraction(pg, payload, RUN, source="upload", storage_path="uploads/abc.jpg")
+    assert store.find_invoice_for_image("uploads/abc.jpg") == upload_id
+    assert store.find_invoice_for_image("uploads/other.jpg") is None
+    devset = json.loads(json.dumps(payload))
+    devset["source"]["sample_id"] = "m0_04_001"
+    seed = writer.RunInfo("seed", "adaptive", "qwen2.5-7b-adaptive", "node1_extractor.v2", "devset")
+    devset_id, _ = writer.insert_extraction(pg, devset, seed, source="devset")
+    assert store.find_invoice_for_image("uploads/other.jpg", "m0_04_001") == devset_id
+    assert store.find_invoice_for_image("uploads/other.jpg", "m0_04_999") is None
+
+
+@needs_db
+def test_postgres_store_lists_the_model_when_an_upload_has_no_lane(pg):
+    from src.api.store import PostgresStore
+
+    run = writer.RunInfo("up_000000000001", None, "qwen2.5-7b-vanilla", "node1_extractor.v2", "web upload")
+    writer.insert_extraction(pg, payload_with_items_and_tax(), run, source="upload", storage_path="uploads/x.jpg")
+    assert [row["lane"] for row in PostgresStore(DB_URL).list_invoices()] == ["qwen2.5-7b-vanilla"]

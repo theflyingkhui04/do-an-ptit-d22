@@ -10,7 +10,7 @@ from flexsds.core.hardware import HardwareInfo
 from flexsds.server.colab_runner import ColabServingRunner
 
 
-@pytest.mark.parametrize('mode', ['disabled', 'enabled', 'fallback', 'abort', 'sync-failure'])
+@pytest.mark.parametrize('mode', ['disabled', 'enabled', 'abort', 'sync-failure'])
 def test_colab_notebook_is_prepared_after_adaptive_and_profile_decisions(tmp_path, monkeypatch, mode):
     source = Path(__file__).resolve().parents[1] / 'notebooks/flexsds_colab_server.ipynb'
     notebook = tmp_path/'configured.ipynb'
@@ -30,14 +30,14 @@ def test_colab_notebook_is_prepared_after_adaptive_and_profile_decisions(tmp_pat
             return 'Google Colab (Free GPU T4/L4)'
         if 'missing' in question:
             events.append('profile-choice')
-            return 'Abort setup' if mode == 'abort' else 'Switch to static speculation (serve without HardwareAdaptive)'
+            return 'Abort setup'  # only an uncalibrated GPU reaches this prompt
         return choices[0]
     monkeypatch.setattr(wizard, 'prompt_choice', choose)
     monkeypatch.setattr(wizard, 'prompt_positive_int', lambda q, v: 8 if 'batch' in q else 2048)
     def answer(question, **kwargs):
         if question == 'Enable HardwareAdaptive engine?':
             events.append('adaptive')
-            return mode in ('enabled', 'fallback', 'abort')
+            return mode in ('enabled', 'abort')
         if 'Open containing folder' in question:
             assert 'adaptive' in events and 'notebook' in events
             events.append('open')
@@ -46,13 +46,13 @@ def test_colab_notebook_is_prepared_after_adaptive_and_profile_decisions(tmp_pat
     def profile(*args, **kwargs):
         assert 'adaptive' in events
         events.append('profile')
-        return (object(), 'profile.json') if mode == 'enabled' else (None, None)
+        # every endpoint, static included, needs a calibrated GPU; 'abort' is the uncalibrated case
+        return (None, None) if mode == 'abort' else (object(), 'profile.json')
     monkeypatch.setattr(wizard, 'load_profile_for_hardware', profile)
     monkeypatch.setattr(wizard, 'resolve_profile_path', lambda name: tmp_path/name)
     def resolve(self, notebook_path=None):
         assert 'adaptive' in events
-        if mode in ('enabled', 'fallback'):
-            assert 'profile' in events
+        assert 'profile' in events  # the calibration check comes before any notebook work
         events.append('notebook')
         return notebook
     monkeypatch.setattr(ColabServingRunner, 'resolve_notebook_path', resolve)

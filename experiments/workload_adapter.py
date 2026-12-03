@@ -42,8 +42,6 @@ OPTIONAL_AUDIT_FIELDS = (
 
 WORKLOAD_LABEL_TO_ID = {
     "W1": "w1_node1_invoice_extraction",
-    # [M5-01] W1 on full-receipt OCR text (experiments/configs/w1_v2).
-    "W1_V2": "w1_node1_invoice_extraction",
     # [M5-01 canonical flow] W1 on library OCR text without marks (experiments/configs/w1_v3).
     "W1_V3": "w1_node1_invoice_extraction",
     "W2": "w2_text_to_sql",
@@ -161,7 +159,7 @@ def _artifact_path_matches(
         candidates = [declared]
     else:
         # Real manifests store repository-relative paths such as
-        # experiments/configs/w2/chat_requests.jsonl. Walking ancestors makes
+        # experiments/configs/w2_v2/chat_requests.jsonl. Walking ancestors makes
         # resolution independent of the caller's current working directory.
         manifest_dir = manifest_path.parent.resolve(strict=True)
         candidates = [root / declared for root in (manifest_dir, *manifest_dir.parents)]

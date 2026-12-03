@@ -195,6 +195,25 @@ def test_run_session_adaptive_profile_must_match_card(tmp_path):
     assert fakes.started == []
 
 
+def test_check_profile_card_wants_the_variant_the_adaptive_profile_was_measured_on():
+    # 29/11: Modal handed out an A100 80GB PCIe for an SXM4 profile; all 9 adaptive cells failed after
+    # vanilla and static had run for 3 h. The card check now asks Modal again instead.
+    record = camp.plan("sess", "a" * 40, mode="fast", gpus="A100", workloads="W2")
+    sxm4 = _profile_text("NVIDIA A100-SXM4-80GB")
+    with pytest.raises(sess.WrongGpu, match="A100-SXM4-80GB"):
+        sess.check_profile_card("A100", record["cells"], "NVIDIA A100 80GB PCIe", sxm4)
+    sess.check_profile_card("A100", record["cells"], "NVIDIA A100-SXM4-80GB", sxm4)
+    no_adaptive = [c for c in record["cells"] if c["lane"] != "adaptive"]
+    sess.check_profile_card("A100", no_adaptive, "NVIDIA A100 80GB PCIe", sxm4)
+    sess.check_profile_card("A100", record["cells"], "NVIDIA A100 80GB PCIe", None)
+
+
+def test_check_profile_card_leaves_a_profile_of_another_tier_to_the_cell_failure():
+    # An A10G profile never matches an A10 container, so asking Modal again cannot help: failed:profile.
+    record = camp.plan("sess", "a" * 40, mode="fast", gpus="A10", workloads="W2", lanes_list="adaptive")
+    sess.check_profile_card("A10", record["cells"], "NVIDIA A10", _profile_text("NVIDIA A10G"))
+
+
 def test_run_session_refuses_wrong_card_before_starting_anything(tmp_path):
     record = camp.plan("sess", "a" * 40, mode="fast", gpus="A10", workloads="W2")
     fakes = _Fakes()

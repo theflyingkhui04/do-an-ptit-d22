@@ -1,19 +1,16 @@
 """Unit test suite for FlexSDS Baseline CLI and Core modules."""
-import pytest
 try:
     from flexsds import __version__
     from flexsds.cli.banner import render_banner
     from flexsds.core.hardware import detect_hardware, HardwareInfo
-    from flexsds.core.compatibility import check_compatibility, estimate_model_vram_mb
-    from flexsds.core.cost_model import FlexCostModel, load_profile_for_hardware
-    from flexsds.core.controller import TreeAdaptiveController
+    from flexsds.core.compatibility import check_compatibility
+    from flexsds.core.cost_model import load_profile_for_hardware
 except ModuleNotFoundError:
     from src.flexsds import __version__
     from src.flexsds.cli.banner import render_banner
     from src.flexsds.core.hardware import detect_hardware, HardwareInfo
-    from src.flexsds.core.compatibility import check_compatibility, estimate_model_vram_mb
-    from src.flexsds.core.cost_model import FlexCostModel, load_profile_for_hardware
-    from src.flexsds.core.controller import TreeAdaptiveController
+    from src.flexsds.core.compatibility import check_compatibility
+    from src.flexsds.core.cost_model import load_profile_for_hardware
 
 
 def test_flexsds_version():
@@ -80,63 +77,22 @@ def test_compatibility_guard_oom_detection():
     assert report.total_vram_needed_mb > report.free_vram_mb
 
 
-def test_cost_profile_loader_sm89():
-    """Verifies auto-loading of L4 profile for sm_89."""
-    mock_hw = HardwareInfo(
-        device_name="NVIDIA L4",
-        sm_architecture="sm_89",
-        total_vram_mb=23034.0,
-        free_vram_mb=22000.0,
-        cuda_version="12.4",
-        is_cuda_available=True,
-    )
-    model, filename = load_profile_for_hardware(mock_hw)
-    assert "profile_sm89_l4.json" in filename
-    assert len(model.forward_target) > 0
+def test_cost_profile_loader_sm89(tmp_path, monkeypatch):
+    """sm_89 loads only the measured profile of the exact card: L40S has one, L4 has none."""
+    from flexsds.core import cost_model
+    monkeypatch.setattr(cost_model, "USER_PROFILES_DIR", tmp_path)
+    l40s = HardwareInfo(device_name="NVIDIA L40S", sm_architecture="sm_89", total_vram_mb=46068.0,
+                        free_vram_mb=45000.0, cuda_version="12.4", is_cuda_available=True)
+    model, filename = load_profile_for_hardware(l40s)
+    assert model is not None and filename.startswith("profile_sm_89_remote_l40s_step_")
 
-    # Test alpha* calculation
-    alpha_star = model.calculate_alpha_star(k=3, batch_size=1)
-    assert 0.3 < alpha_star < 0.6
+    l4 = HardwareInfo(device_name="NVIDIA L4", sm_architecture="sm_89", total_vram_mb=23034.0,
+                      free_vram_mb=22000.0, cuda_version="12.4", is_cuda_available=True)
+    assert load_profile_for_hardware(l4) == (None, "")
 
 
-def test_tree_adaptive_controller_budget_selection():
-    """Verifies TreeAdaptiveController dynamically chooses optimal k based on alpha and load."""
-    mock_hw = HardwareInfo(
-        device_name="NVIDIA L4",
-        sm_architecture="sm_89",
-        total_vram_mb=23034.0,
-        free_vram_mb=22000.0,
-        cuda_version="12.4",
-        is_cuda_available=True,
-    )
-    model, _ = load_profile_for_hardware(mock_hw)
-    controller = TreeAdaptiveController(cost_model=model, initial_alpha=0.85)
-
-    # High acceptance at B=1 should pick k >= 2
-    decision_high = controller.select_budget(batch_size=1, free_vram_mb=20000.0)
-    assert decision_high.k >= 2
-
-    # Low acceptance should fallback to k=0
-    controller.alpha_ema = 0.20
-    controller.step_count = 5
-    decision_low = controller.select_budget(batch_size=1, free_vram_mb=20000.0)
-    assert decision_low.k == 0
-    assert "fallback" in decision_low.reason.lower()
-
-
-def test_flexsds_core_tree_adaptive_controller_vendored():
-    from flexsds.core.controller import TreeAdaptiveController, TreeAdaptiveDecision
-    ctrl = TreeAdaptiveController(min_free_vram_mb=1500.0)
-    decision = ctrl.select_budget(batch_size=1, free_vram_mb=8000.0, kv_cache_usage_pct=20.0)
-    assert isinstance(decision, TreeAdaptiveDecision)
-    assert hasattr(decision, "topology_name")
-    assert hasattr(decision, "alpha_effective")
-    assert hasattr(decision, "speedup")
-    assert decision.status in ("ok", "memory_guard", "concurrency_throttled", "fallback_gate", "probing", "zero_crash_fallback")
-
-
-def test_cost_profile_resolution_missing_hardware_fallback():
-    """Verifies unknown/unprofiled hardware falls back safely to conservative analytical model."""
+def test_cost_profile_resolution_missing_hardware_returns_nothing():
+    """Unknown/unprofiled hardware gets no profile at all: FlexSDS never guesses step costs."""
     unknown_hw = HardwareInfo(
         device_name="NVIDIA RTX 4090 Custom",
         sm_architecture="sm_99",
@@ -145,11 +101,7 @@ def test_cost_profile_resolution_missing_hardware_fallback():
         cuda_version="12.6",
         is_cuda_available=True,
     )
-    model, filename = load_profile_for_hardware(unknown_hw)
-    assert filename == "conservative_analytical_fallback"
-    assert model.provenance == "conservative_analytical_fallback"
-    assert model.metadata.get("fallback_mode") is True
-    assert model.metadata.get("k_max_safe") == 3
+    assert load_profile_for_hardware(unknown_hw) == (None, "")
 
 
 def test_cost_profile_resolution_custom_path_override(tmp_path):
@@ -170,7 +122,7 @@ def test_cost_profile_resolution_custom_path_override(tmp_path):
 
 def test_save_hardware_profile_and_user_dir_resolution(tmp_path, monkeypatch):
     """Verifies newly calibrated profile is saved and picked up from user profile store."""
-    from flexsds.core.cost_model import save_hardware_profile, USER_PROFILES_DIR
+    from flexsds.core.cost_model import save_hardware_profile
     import flexsds.core.cost_model as cm
 
     # Mock user profiles dir to temporary path

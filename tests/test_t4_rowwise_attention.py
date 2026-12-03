@@ -443,7 +443,7 @@ def test_no_observer_in_any_production_source():
 
 
 def test_review_diff_is_exact_generated_transform():
-    artifact=ROOT/"patches/vllm-0.30.0-t4-rowwise-attention.patch"
+    artifact=ROOT/"tests/fixtures/vllm-0.30.0-t4-rowwise-attention.patch"  # the reviewed diff
     assert artifact.read_bytes()==patch.source_diff(ORIGINALS).encode()
 
 

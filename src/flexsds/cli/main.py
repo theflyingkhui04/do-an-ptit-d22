@@ -159,7 +159,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "clear": "flexsds clear modal",
         "detect": "flexsds detect",
         "inspect": "flexsds inspect duckhoi/qwen2.5-7b-eagle3.1-speculator",
-        "profile": "flexsds profile --benchmark --backend modal --gpu A10",
+        "profile": "flexsds profile --measure --backend modal --gpu A10",
         "benchmark": "flexsds benchmark --mode fast --dry-run",
         "stop": "flexsds stop",
         "auth": "flexsds auth status",
@@ -191,7 +191,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     # Command: profile
     profile_parser = add_command(subparsers, "profile", help="Load hardware cost profile for current GPU")
     profile_parser.add_argument(
-        "--benchmark",
+        "--measure",
         action="store_true",
         help="Measure real model costs on CUDA and save a profile (may take minutes)",
     )
@@ -211,7 +211,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "--model",
         type=str,
         default=None,
-        help="Model identifier override for benchmarking",
+        help="Target model override for --measure (takes precedence over --target)",
     )
 
     profile_parser.add_argument("--measure-mode", choices=["fast", "full"], default="full", help="Measurement repetitions: fast (5) or full (50)")
@@ -246,6 +246,10 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     bench_parser.add_argument("--gpus", type=str, default="all", help="Comma-separated GPUs (T4,A10,L40S,A100) or 'all'")
     bench_parser.add_argument("--workloads", type=str, default="all", help="Comma-separated workloads (W1_V3,W2,W3) or 'all'")
     bench_parser.add_argument("--lanes", type=str, default="all", help="Comma-separated lanes (vanilla,static,adaptive) or 'all'")
+    bench_parser.add_argument("--concurrencies", type=str, default=None,
+                              help="Comma-separated subset of the mode's concurrency levels (e.g. 8)")
+    bench_parser.add_argument("--replace-rows-from", type=str, default=None,
+                              help="aggregate: campaign whose rows (every lane, one card) replace the same rows")
     bench_parser.add_argument("--target", type=str, default="Qwen/Qwen2.5-7B-Instruct-AWQ", help="Target model identifier")
     bench_parser.add_argument("--draft", type=str, default="duckhoi/qwen2.5-7b-eagle3.1-speculator", help="Draft model or speculator identifier")
     bench_parser.add_argument("--draft-method", choices=["eagle", "eagle3", "draft_model"], default="eagle3", help="Speculative decoding method")
@@ -306,7 +310,8 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "--deploy", action="store_true", help="Deploy persistently on Modal Cloud"
     )
     serve_parser.add_argument(
-        "--no-adaptive", action="store_true", help="Disable HardwareAdaptive optimization engine"
+        "--no-adaptive", action="store_true",
+        help="Static speculation without HardwareAdaptive (the GPU must still be calibrated)"
     )
     serve_parser.add_argument(
         "--match-adaptive-runtime",
@@ -316,7 +321,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     serve_parser.add_argument(
         "--vanilla",
         action="store_true",
-        help="Serve target model only without speculative decoding (implies --no-adaptive)",
+        help="Serve target model only without speculative decoding (implies --no-adaptive; the GPU must still be calibrated)",
     )
     serve_parser.add_argument(
         "--no-prefix-caching",
@@ -335,7 +340,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         help="Disable per-step adaptive telemetry file I/O (ADAPTIVE_STEP_TELEMETRY_PATH) for peak throughput",
     )
     serve_parser.add_argument(
-        "--allow-fallback", action="store_true", help="Deprecated: analytical fallback cannot satisfy empirical serving requirements"
+        "--allow-fallback", action="store_true", help="Deprecated and ignored: FlexSDS has no analytical fallback"
     )
     serve_parser.add_argument(
         "--dry-run", action="store_true", help="Print execution command without launching"
@@ -355,6 +360,25 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     monitor_parser.add_argument("--refresh-rate", type=float, default=1.0, help="Telemetry poll interval in seconds")
 
     return parser.parse_args(argv)
+
+
+def _calibrated_profile(serving_hw: HardwareInfo, target_model: str, draft_model: Optional[str]) -> Optional[str]:
+    """Every endpoint (adaptive, static or vanilla) needs a calibrated GPU.
+
+    Returns the linked measured profile name, or None after printing why the endpoint is refused.
+    """
+    cost_model, profile_name = load_profile_for_hardware(
+        serving_hw, strict=True, target_model=target_model, draft_model=draft_model,
+    )
+    if cost_model is None or not profile_name:
+        print(
+            f"\n\033[1;31m✖ [Hardware Profile Error] No measured latency profile for GPU "
+            f"'{serving_hw.device_name} ({serving_hw.sm_architecture})'. Every FlexSDS endpoint (adaptive, static "
+            f"or vanilla) needs a calibrated GPU: run `flexsds profile --measure`.\033[0m"
+        )
+        return None
+    print(f"\033[32m✔ Linked hardware profile: {profile_name}\033[0m")
+    return profile_name
 
 
 def get_serving_cost_profile(
@@ -496,7 +520,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.command == "profile":
-        if getattr(args, "benchmark", False):
+        if args.measure:
             target_model = args.model or args.target
             draft_model = args.draft
             if args.backend == "modal":
@@ -516,7 +540,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"\n\033[1;32m✔ Calibrated & saved new hardware profile: {saved_path}\033[0m")
             return 0
 
-        _, profile_name = load_profile_for_hardware(hw_info)
+        _, profile_name = load_profile_for_hardware(hw_info, strict=True)
+        if not profile_name:
+            print(f"\nNo measured profile for {hw_info.device_name} ({hw_info.sm_architecture}): "
+                  "run `flexsds profile --measure`.")
+            return 1
         print(f"\n\033[1;32m✔ Linked hardware profile: {profile_name}\033[0m")
         return 0
 
@@ -573,6 +601,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if args.backend == "local" and not args.dry_run and not hw_info.is_cuda_available:
                     print("Launch blocked: CUDA GPU unavailable; system RAM is not serving VRAM")
                     return 2
+                if _calibrated_profile(serving_hw, target_model, None) is None:
+                    return 1
                 cfg = {"serving": {
                     "backend": args.backend,
                     "target_model": target_model,
@@ -618,8 +648,6 @@ def main(argv: Optional[list[str]] = None) -> int:
                     print("EAGLE version selection required: use --eagle-version 1 or --eagle-version 2")
                     return 2
                 print(preflight.report.summary())
-                for detail in preflight.report.warnings + preflight.report.recommendations:
-                    print(detail)
                 reasons = preflight.launch_reasons(args.allow_oom_risk)
                 if preflight.report.oom_risk:
                     print(f"VRAM warning at batch={args.max_num_seqs}, context={args.max_model_len}: "
@@ -636,23 +664,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if reasons and not (args.dry_run and preflight.preview_allowed(args.allow_oom_risk)):
                     return 2
 
-                if not args.no_adaptive:
-                    cost_model, profile_name = load_profile_for_hardware(
-                        serving_hw, strict=True, target_model=target_model, draft_model=draft_model,
-                    )
-                    if cost_model is None or not profile_name:
-                        print(
-                            f"\n\033[1;31m✖ [Hardware Profile Error] No measured latency profile for GPU '{serving_hw.device_name} ({serving_hw.sm_architecture})'. "
-                            f"Please calibrate using: flexsds profile --benchmark (or run with --no-adaptive for static speculation).\033[0m"
-                        )
-                        return 1
-
-                    if profile_name == "conservative_analytical_fallback":
-                        print(
-                            f"  \033[1;33m⚠ [Hardware Warning] Using conservative fallback profile ({profile_name} / Conservative Fallback).\033[0m"
-                        )
-                    else:
-                        print(f"\033[32m✔ Linked hardware profile: {profile_name}\033[0m")
+                profile_name = _calibrated_profile(serving_hw, target_model, draft_model)
+                if profile_name is None:
+                    return 1
 
                 cfg = {"serving": {
                     "backend": args.backend,

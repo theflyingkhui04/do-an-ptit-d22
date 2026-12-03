@@ -77,6 +77,8 @@ class Node2RunnerTests(unittest.TestCase):
     def test_questions_catalog(self) -> None:
         self.assertEqual([q.id for q in QUESTIONS], ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6"])
         self.assertEqual(QUESTIONS[0].question, "Tổng chi tiêu trong tháng 08/2020 là bao nhiêu?")
+        # 03/12: "được mua nhiều nhất" ranked SUM(quantity_value), where OCR misread a price as 6,500 items
+        self.assertEqual(QUESTIONS[1].question, "Mặt hàng nào có trong nhiều hóa đơn nhất?")
         self.assertEqual(QUESTIONS[3].preferred_views, ("v_invoice_facts", "v_tax_facts"))
 
     def test_ok_with_fence(self) -> None:

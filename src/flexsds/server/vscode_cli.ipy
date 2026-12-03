@@ -37,14 +37,14 @@ if not os.path.exists(TARGET_DIR):
 else:
     !git -C {TARGET_DIR} pull
 
-!chmod +x {TARGET_DIR}/scripts/*.sh
+!chmod +x {TARGET_DIR}/scripts/*.sh 2>/dev/null || true
 
 
 # STEP 3: SETUP vLLM ENVIRONMENT
 print("\n" + "="*60)
 print("==> STEP 3/4: INSTALL vLLM ON COLAB SSD")
 print("="*60)
-!pip install -r {TARGET_DIR}/requirements-server.txt
+!pip install vllm huggingface_hub requests
 
 print("\n--> Removing torchaudio to prevent CUDA conflict...")
 !pip uninstall -y torchaudio

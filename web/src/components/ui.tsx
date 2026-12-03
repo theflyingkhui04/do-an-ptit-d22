@@ -27,7 +27,7 @@ export function LanguageSwitcher({ className }: { className?: string }) {
       aria-label={t.langToggleLabel}
       className={cx("inline-flex items-center rounded-lg border border-line bg-sunken p-0.5 text-[12.5px]", className)}
     >
-      <Languages aria-hidden className="mx-1.5 size-3.5 text-ink-3" />
+      <Languages aria-hidden className="mx-1.5 size-3.5 text-ink-3 max-md:hidden" />
       {(["vi", "en"] as Lang[]).map((code) => (
         <button
           key={code}
@@ -161,7 +161,8 @@ export function Button({ variant = "primary", icon: Icon, loading = false, child
   );
 }
 
-export function CopyButton({ text, label }: { text: string; label: string }) {
+// An icon alone, or with the word beside it when there is room (caption).
+export function CopyButton({ text, label, caption }: { text: string; label: string; caption?: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -182,9 +183,12 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
           setCopied(false);
         }
       }}
-      className="grid size-6 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-sunken hover:text-ink"
+      className={cx("shrink-0 rounded-md", caption
+        ? "inline-flex items-center gap-1.5 border border-line bg-surface px-2.5 py-0.5 text-[12.5px] hover:bg-sunken"
+        : "grid size-6 place-items-center text-ink-3 hover:bg-sunken hover:text-ink")}
     >
       {copied ? <Check aria-hidden className="size-3.5 text-good" /> : <Copy aria-hidden className="size-3.5" />}
+      {caption && (copied ? t.copied : caption)}
     </button>
   );
 }
@@ -385,11 +389,18 @@ export function baseModel(e: Endpoint): string {
 }
 
 // Distinct validated colours assigned in endpoint order (no special grey baseline lock).
+const COLOR_SLOTS = ["var(--lane-1)", "var(--lane-2)", "var(--lane-3)", "var(--lane-ref)"];
+
 export function endpointColors(endpoints: Endpoint[]): Record<string, string> {
+  return Object.fromEntries(endpoints.map((e, i) => [e.endpoint_id, COLOR_SLOTS[i % COLOR_SLOTS.length]]));
+}
+
+// The colours of the endpoints in a saved run: one removed since then takes the first colour the others leave free.
+export function runColors(ids: string[], known: Record<string, string>): Record<string, string> {
   const colors: Record<string, string> = {};
-  const slots = ["var(--lane-1)", "var(--lane-2)", "var(--lane-3)", "var(--lane-ref)"];
-  endpoints.forEach((e, i) => {
-    colors[e.endpoint_id] = slots[i % slots.length] ?? "var(--ink-2)";
+  for (const id of ids) if (known[id]) colors[id] = known[id];
+  ids.forEach((id, i) => {
+    if (!colors[id]) colors[id] = COLOR_SLOTS.find((slot) => !Object.values(colors).includes(slot)) ?? COLOR_SLOTS[i % COLOR_SLOTS.length];
   });
   return colors;
 }
@@ -461,32 +472,8 @@ export function defaultTarget(endpoints: Endpoint[], limit = 2): string[] {
   return pool.slice(0, limit).map((e) => e.endpoint_id);
 }
 
-export function Tabs<T extends string>({ tabs, value, onChange, label }: {
-  tabs: [T, string][];
-  value: T;
-  onChange: (value: T) => void;
-  label: string;
-}) {
-  return (
-    <div role="tablist" aria-label={label} className="flex flex-wrap gap-1 border-b border-line">
-      {tabs.map(([id, text]) => (
-        <button
-          key={id}
-          type="button"
-          role="tab"
-          aria-selected={value === id}
-          onClick={() => onChange(id)}
-          className={cx(
-            "-mb-px border-b-2 px-3 py-2 text-[13.5px]",
-            value === id ? "border-ink font-semibold text-ink" : "border-transparent text-ink-3 hover:text-ink",
-          )}
-        >
-          {text}
-        </button>
-      ))}
-    </div>
-  );
-}
+// a date breaks at its hyphens when the column is narrow: keep it, and numbers, on one line
+const oneLine = (cell: unknown) => typeof cell === "number" || (typeof cell === "string" && /^\d{4}-\d{2}-\d{2}/.test(cell));
 
 export function ResultTable({ columns, rows, max = 50, flag, differs }: {
   columns: string[];
@@ -512,7 +499,7 @@ export function ResultTable({ columns, rows, max = 50, flag, differs }: {
             return (
               <tr key={i} data-diff={differs?.(i) || undefined} className={cx("border-t border-line", differs?.(i) && "bg-warn-tint")}>
                 {row.map((cell, j) => (
-                  <td key={j} className={cx("px-3 py-1.5", typeof cell === "number" && "text-right")}>{formatCell(cell, lang)}</td>
+                  <td key={j} className={cx("px-3 py-1.5", typeof cell === "number" && "text-right", oneLine(cell) && "whitespace-nowrap")}>{formatCell(cell, lang)}</td>
                 ))}
                 {flag && <td className="px-3 py-1.5">{note && <Pill tone="warn">{note}</Pill>}</td>}
               </tr>

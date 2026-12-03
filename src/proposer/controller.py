@@ -6,6 +6,12 @@ import math
 from typing import Dict, Tuple, List, Optional
 from collections import deque
 
+CALIBRATE_HINT = "No measured step-cost profile for this GPU: calibrate it with `flexsds profile --measure`."
+
+
+class MissingCostProfileError(ValueError):
+    """Raised instead of guessing a step cost: FlexSDS only decides K from measured costs."""
+
 
 @dataclass
 class BudgetDecision:
@@ -31,22 +37,17 @@ class CostProfile:
     matrix: Dict[Tuple[int, int], float] = field(default_factory=dict)
 
     def get_cost(self, k: int, batch_size: int = 1) -> float:
-        """Get step latency in ms for draft depth k and batch size.
-        
-        Falls back to matching k if exact batch is missing, or a linear heuristic.
+        """Measured step latency in ms for draft depth k at the closest measured batch (ties: the smaller batch).
+
+        Never invents a cost: a K without any measurement raises MissingCostProfileError.
         """
         if (k, batch_size) in self.matrix:
             return self.matrix[(k, batch_size)]
-
-        # Fallback 1: Tìm key có cùng k
-        matching_k = [cost for (cand_k, _), cost in self.matrix.items() if cand_k == k]
-        if matching_k:
-            return matching_k[0]
-
-        # Fallback 2: Ước lượng tuyến tính mặc định nếu chưa có profile
-        base_t = 20.0  # ms for vanilla step
-        draft_step_t = 3.0  # ms for draft step
-        return base_t if k == 0 else (base_t + k * draft_step_t)
+        batches = [b for cand_k, b in self.matrix if cand_k == k]
+        if not batches:
+            raise MissingCostProfileError(f"{CALIBRATE_HINT} (no measured cost for K={k})")
+        closest = min(batches, key=lambda b: (abs(b - batch_size), b))
+        return self.matrix[(k, closest)]
 
 
 class EmpiricalCostProfile(CostProfile):
@@ -93,6 +94,11 @@ class BudgetController:
         """Returns the current Exponential Moving Average of alpha."""
         return self.alpha_ema
 
+    def _require_cost_matrix(self) -> None:
+        """Refuse to decide without measured step costs (no threshold or analytical fallback)."""
+        if not getattr(self.cost_profile, "matrix", None):
+            raise MissingCostProfileError(CALIBRATE_HINT)
+
     def estimate_expected_tokens(self, k: int, alpha: float) -> float:
         """Calculates expected token generation per verification step: E[tau] = 1 + sum_(i=1..k) (alpha^i)."""
         if k <= 0:
@@ -126,6 +132,7 @@ class BudgetController:
         kv_cache_usage_pct is accepted for interface parity with AdaptiveDraftController
         and is not used by the v0 base controller.
         """
+        self._require_cost_matrix()
         alpha = self.alpha_ema
 
         # 1. Memory Pressure Rule (Chống OOM)
@@ -218,7 +225,7 @@ class AdaptiveDraftController(BudgetController):
     Extends BudgetController with:
     - 10-step rolling window tracking raw acceptance samples
     - Unbiased EMA warm-up correction for fast reaction to low acceptance rate
-    - Modular budget rules (co giãn k in {0, 2, 3, 4})
+    - Hardware cost-driven budget rule over a measured step-cost matrix (no matrix -> MissingCostProfileError)
     - Memory pressure rule (KV-cache usage + VRAM guard) with cooldown and hysteresis
     - Self-diagnostic window statistics (mean, variance, min, max, is_warmed_up)
     """
@@ -445,42 +452,6 @@ class AdaptiveDraftController(BudgetController):
             )
         return (0, reason)
 
-    def apply_budget_rule(self, alpha: float) -> Tuple[int, str]:
-        """Core budget rule adapting k in {0, 2, 3, 4} based on empirical alpha thresholds.
-
-        - alpha >= high_threshold (0.80): maintain k=3 (or expand to k=4 if alpha >= 0.90)
-        - fallback_threshold <= alpha < high_threshold: throttle down to k=2
-        - alpha < fallback_threshold (0.65): fallback to k=0 with periodic probing (k=probe_k every probe_interval steps)
-        """
-        if alpha < self.fallback_threshold:
-            self.consecutive_fallback_steps += 1
-            if self.probe_interval > 0 and self.consecutive_fallback_steps >= self.probe_interval:
-                # Kích hoạt probing để thoát bẫy kẹt Vanilla vĩnh viễn
-                self.consecutive_fallback_steps = 0
-                return (
-                    self.probe_k,
-                    f"Periodic probe: reached {self.probe_interval} fallback steps (alpha={alpha:.3f}), probing with k={self.probe_k}",
-                )
-            hold_str = f" (hold {self.consecutive_fallback_steps}/{self.probe_interval})" if self.probe_interval > 0 else ""
-            return (
-                0,
-                f"Low acceptance fallback: alpha {alpha:.3f} < threshold {self.fallback_threshold:.3f}{hold_str}",
-            )
-
-        # alpha >= self.fallback_threshold -> reset bộ đếm fallback
-        self.consecutive_fallback_steps = 0
-
-        if alpha >= self.high_threshold:
-            if alpha >= 0.90 and 4 in self.candidate_budgets:
-                return (4, f"High acceptance (aggressive): alpha {alpha:.3f} >= 0.90, selected k=4")
-            return (3, f"High acceptance: alpha {alpha:.3f} >= threshold {self.high_threshold:.3f}, maintain k=3")
-
-        # fallback_threshold <= alpha < high_threshold
-        return (
-            2,
-            f"Mid acceptance: alpha {alpha:.3f} in [{self.fallback_threshold:.2f}, {self.high_threshold:.2f}), throttled to k=2",
-        )
-
     def solve_break_even_alpha(
         self,
         k: int,
@@ -654,7 +625,8 @@ class AdaptiveDraftController(BudgetController):
         free_vram_mb: float = 16000.0,
         kv_cache_usage_pct: float = 0.0,
     ) -> BudgetDecision:
-        """Selects optimal budget k* using geometric MLE / unbiased alpha, memory guard, and hardware cost profile."""
+        """Selects optimal budget k* using geometric MLE / unbiased alpha, memory guard, and the measured cost matrix."""
+        self._require_cost_matrix()
         decision_alpha, estimator = self.decision_alpha()
 
         # 1. Memory Pressure Rule (Chống OOM — ưu tiên cao nhất)
@@ -686,44 +658,17 @@ class AdaptiveDraftController(BudgetController):
             )
             return decision
 
-        # 2. Hardware Cost-Driven Rule (khi có ma trận chi phí thực nghiệm)
-        if bool(getattr(self.cost_profile, "matrix", None)):
-            decision = self.apply_cost_driven_budget_rule(
-                alpha=decision_alpha,
-                batch_size=batch_size,
-            )
-            decision.alpha_estimator = estimator
-            self._history.append(
-                {
-                    "k": decision.k,
-                    "alpha": decision_alpha,
-                    "reason": decision.reason,
-                    "decision_policy": decision.decision_policy,
-                    "speedup": decision.speedup,
-                    "cost_k_ms": decision.cost_k_ms,
-                }
-            )
-            return decision
-
-        # 3. Legacy Threshold Rule (chỉ khi không có ma trận chi phí trong cost_profile)
-        k, reason = self.apply_budget_rule(alpha=decision_alpha)
-        e_tau = self.estimate_expected_tokens(k, decision_alpha)
-        status = "probing" if "periodic probe" in reason.lower() else ("fallback_gate" if k == 0 else "ok")
-
-        decision = BudgetDecision(
-            k=k,
-            alpha_ema=decision_alpha,
-            expected_tokens=e_tau,
-            reason=reason,
-            status=status,
-            decision_policy="threshold",
-            alpha_estimator=estimator,
+        # 2. Hardware Cost-Driven Rule over the measured step-cost matrix (checked above)
+        decision = self.apply_cost_driven_budget_rule(
+            alpha=decision_alpha,
+            batch_size=batch_size,
         )
+        decision.alpha_estimator = estimator
         self._history.append(
             {
-                "k": k,
+                "k": decision.k,
                 "alpha": decision_alpha,
-                "reason": reason,
+                "reason": decision.reason,
                 "decision_policy": decision.decision_policy,
                 "speedup": decision.speedup,
                 "cost_k_ms": decision.cost_k_ms,

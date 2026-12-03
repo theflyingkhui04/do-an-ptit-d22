@@ -28,6 +28,7 @@ from experiments.workload_adapter import load_workload_rows, verify_workload_int
 
 try:
     from flexsds.core import cost_model as cm
+    from flexsds.core.step_profile import calibrated_batches
     from flexsds.core.hardware import (
         MODAL_GPU_NAMES,
         build_remote_hardware_info,
@@ -36,6 +37,7 @@ try:
     )
 except ModuleNotFoundError:
     from src.flexsds.core import cost_model as cm
+    from src.flexsds.core.step_profile import calibrated_batches
     from src.flexsds.core.hardware import (
         MODAL_GPU_NAMES,
         build_remote_hardware_info,
@@ -113,19 +115,20 @@ def _find_profile_in_dir(
     hw_info: Any,
     target_model: str,
     draft_model: str,
+    schemas: Sequence[str] | None = None,
 ) -> tuple[Path, dict[str, Any]] | None:
     if not profile_dir.is_dir():
         return None
     candidates = sorted(
         profile_dir.glob("profile_*.json"),
-        key=lambda p: (p.stem.endswith("_fast"), p.name),
+        key=lambda p: ("_step_" not in p.name, p.stem.endswith("_fast"), p.name),
     )
     for path in candidates:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if data.get("metadata", {}).get("schema") != "flexsds-component-v2":
+            if data.get("metadata", {}).get("schema") not in (schemas or cm.MEASURED_SCHEMAS):
                 continue
-            cm.validate_measured_profile(data, hw_info, target_model, draft_model)
+            cm.validate_profile(data, hw_info, target_model, draft_model)
             return path.resolve(), data
         except (OSError, ValueError, KeyError, TypeError):
             continue
@@ -145,7 +148,7 @@ def resolve_adaptive_profiles(
     for gpu in gpus:
         hw_info = build_remote_hardware_info("modal", gpu)
         cal_cmd = (
-            f"flexsds profile --benchmark --backend modal --gpu {gpu} "
+            f"flexsds profile --measure --backend modal --gpu {gpu} "
             f"--target {target_model} --draft {draft_model}"
         )
         found_path: Path | None = None
@@ -153,6 +156,13 @@ def resolve_adaptive_profiles(
 
         if extra_dir is not None:
             match = _find_profile_in_dir(extra_dir, hw_info, target_model, draft_model)
+            if match is not None:
+                found_path, found_data = match
+
+        # Campaigns benchmark with the packaged engine-step profile of the card when one exists, so the
+        # evidence does not depend on what an operator keeps in ~/.flexsds/profiles.
+        if found_path is None:
+            match = _find_profile_in_dir(cm.PROFILES_DIR, hw_info, target_model, draft_model, (cm.STEP_SCHEMA,))
             if match is not None:
                 found_path, found_data = match
 
@@ -175,7 +185,7 @@ def resolve_adaptive_profiles(
                 "profile_path": str(found_path),
                 "profile_name": found_path.name,
                 "profile_sha256": found_data.get("metadata", {}).get("raw_sha256"),
-                "max_batch": max(found_data.get("grid", {}).get("batches") or [0]),
+                "max_batch": max(calibrated_batches(found_data) or [0]),
                 "calibrate_command": cal_cmd,
             }
         else:
@@ -215,7 +225,7 @@ def ensure_adaptive_profiles(
     if not auto_calibrate:
         commands = "\n".join(f"  - {gpu}: {readiness[gpu]['calibrate_command']}" for gpu in missing)
         raise RuntimeError(
-            "Missing verified flexsds-component-v2 adaptive hardware profiles for GPU(s): "
+            "Missing verified (measured) adaptive hardware profiles for GPU(s): "
             f"{', '.join(missing)}.\n"
             "Calibrate each missing GPU first (or pass --auto-calibrate):\n"
             f"{commands}"
@@ -252,6 +262,22 @@ def resolve_git_head(repo_root: Path = REPO_ROOT) -> str:
     return subprocess.check_output([*git, "rev-parse", "HEAD"], cwd=repo_root, text=True).strip()
 
 
+def select_concurrencies(mode: str, requested: str | Sequence[int] | None = None) -> tuple[int, ...]:
+    """The mode's concurrency levels, or the requested subset of them in the mode's order."""
+    levels = concurrencies_for_mode(mode)
+    if requested is None or requested == "" or requested == "all":
+        return levels
+    items = requested.split(",") if isinstance(requested, str) else list(requested)
+    try:
+        wanted = {int(str(item).strip()) for item in items if str(item).strip()}
+    except ValueError as exc:
+        raise ValueError(f"concurrencies must be integers from {list(levels)}, got {requested!r}") from exc
+    unknown = sorted(wanted - set(levels))
+    if not wanted or unknown:
+        raise ValueError(f"concurrencies {unknown or requested!r} are not levels of mode {mode!r} {list(levels)}")
+    return tuple(level for level in levels if level in wanted)
+
+
 def plan(
     campaign_id: str,
     sha: str,
@@ -267,8 +293,12 @@ def plan(
     adaptive_max_k: int = DEFAULT_ADAPTIVE_MAX_K,
     use_heterogeneous_vocab: bool = False,
     profile_dir: Path | str | None = None,
+    concurrencies: str | Sequence[int] | None = None,
 ) -> dict[str, Any]:
-    """Build a frozen, deterministic multi-GPU 3-node 3-lane benchmark plan (read-only)."""
+    """Build a frozen, deterministic multi-GPU 3-node 3-lane benchmark plan (read-only).
+
+    `concurrencies` keeps a subset of the mode's levels, e.g. "8" to measure missing rows again.
+    """
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", campaign_id):
         raise ValueError("Invalid campaign_id")
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
@@ -280,7 +310,7 @@ def plan(
     if draft_method not in ("eagle", "eagle3", "draft_model"):
         raise ValueError(f"Unsupported draft_method {draft_method!r}")
 
-    concurrencies = concurrencies_for_mode(mode)
+    levels = select_concurrencies(mode, concurrencies)
     selected_gpus = parse_selection(gpus, BENCHMARK_GPUS, label="GPU")
     selected_workloads = parse_selection(workloads, BENCHMARK_WORKLOADS, label="workload")
     selected_lanes = parse_selection(lanes_list, BENCHMARK_LANES, label="lane")
@@ -304,7 +334,7 @@ def plan(
         for lane in selected_lanes:
             for workload in selected_workloads:
                 serving = lanes.workload_serving(workload)
-                for concurrency in concurrencies:
+                for concurrency in levels:
                     cells.append(
                         {
                             "key": f"{gpu}__{lane}__{workload}__c{concurrency}",
@@ -329,7 +359,7 @@ def plan(
         "gpus": list(selected_gpus),
         "workloads": list(selected_workloads),
         "lanes": list(selected_lanes),
-        "concurrencies": list(concurrencies),
+        "concurrencies": list(levels),
         "target_model": target_model,
         "draft_model": draft_model,
         "draft_method": draft_method,
@@ -821,6 +851,66 @@ def validate_campaign(record: dict[str, Any], plan_root: Path = PLAN_ROOT) -> li
     return paths
 
 
+# What must match between a campaign and the one that measures some of its rows again.
+ROW_CONTRACT_KEYS = ("schema_version", "target_model", "draft_model", "draft_method", "static_k", "adaptive_max_k",
+                     "match_adaptive_runtime", "disable_prefix_caching")
+
+
+def _row(cell: dict[str, Any]) -> tuple[str, str, int]:
+    return cell["gpu"], cell["workload"], cell["concurrency"]
+
+
+def validate_row_replacement(
+    base: dict[str, Any],
+    replacement: dict[str, Any],
+    plan_root: Path = PLAN_ROOT,
+) -> tuple[list[tuple[Path, dict[str, Any], dict[str, Any]]], dict[str, dict[str, str]]]:
+    """Rows (gpu, workload, concurrency) of `replacement` replace the same rows of `base`.
+
+    Modal cannot hand out the same physical card twice, so rows measured again run on another card. Each row
+    (every lane of one workload and concurrency) must still run on one card, which keeps every speedup a
+    same-card comparison. Returns (attempt, cell, its campaign) per base cell and the card of every row.
+    """
+    for key in ROW_CONTRACT_KEYS:
+        if base.get(key) != replacement.get(key):
+            raise ValueError(f"Campaign {replacement['campaign_id']} differs from {base['campaign_id']} in {key}: "
+                             f"{replacement.get(key)!r} != {base.get(key)!r}")
+    validate_campaign(replacement, plan_root=plan_root)
+    replaced: dict[tuple[str, str, int], set[str]] = defaultdict(set)
+    for cell in replacement["cells"]:
+        replaced[_row(cell)].add(cell["lane"])
+    base_lanes: dict[tuple[str, str, int], set[str]] = defaultdict(set)
+    for cell in base["cells"]:
+        base_lanes[_row(cell)].add(cell["lane"])
+    for row, lanes_found in replaced.items():
+        if row not in base_lanes:
+            raise ValueError(f"Row {row} of {replacement['campaign_id']} is not a row of {base['campaign_id']}")
+        if lanes_found != base_lanes[row]:
+            raise ValueError(f"Row {row} of {replacement['campaign_id']} must hold every lane of the base row "
+                             f"{sorted(base_lanes[row])}, got {sorted(lanes_found)}")
+
+    by_key = {cell["key"]: cell for cell in replacement["cells"]}
+    selected: list[tuple[Path, dict[str, Any], dict[str, Any]]] = []
+    row_cards: dict[str, dict[str, str]] = {}
+    owner: dict[tuple[str, str], tuple[str, str, str]] = {}
+    for cell in base["cells"]:
+        source, source_cell = (replacement, by_key[cell["key"]]) if _row(cell) in replaced else (base, cell)
+        path = selected_attempt(source, source_cell, plan_root)
+        if path is None:
+            raise ValueError(f"Incomplete campaign {source['campaign_id']}: missing cell {cell['key']}")
+        checked = validate_cell(path, source, source_cell)
+        label = f"{cell['gpu']} {cell['workload']} c{cell['concurrency']}"
+        card = {"campaign": source["campaign_id"], "gpu_uuid": checked["gpu_uuid"]}
+        if row_cards.setdefault(label, card) != card:
+            raise ValueError(f"Row {label} was measured on more than one card: {row_cards[label]} and {card}")
+        group = (cell["gpu"], cell["workload"], cell["lane"])
+        instance = (source["campaign_id"], checked["server_instance_id"])
+        if owner.setdefault(instance, group) != group:
+            raise ValueError(f"vLLM instance {instance[1]} shared by {owner[instance]} and {group}")
+        selected.append((path, source_cell, source))
+    return selected, row_cards
+
+
 def _fmt(value: Any, digits: int) -> str:
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
         return "—"
@@ -841,6 +931,13 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
         "- **Quy tắc tăng tốc:** `speedup_vs_vanilla` luôn tính trên **cùng GPU, cùng workload, cùng concurrency**.",
         "",
     ]
+    if summary.get("row_cards"):
+        lines[-1:-1] = [
+            f"- **Quy tắc card (one card per row):** các hàng đo lại trong `{summary['replaced_rows_from']}` thay cho "
+            f"cùng hàng của `{campaign['campaign_id']}`; mọi làn của một hàng chạy trên một card:",
+            *(f"  - {label}: campaign `{card['campaign']}`, card `{card['gpu_uuid']}`"
+              for label, card in sorted(summary["row_cards"].items())),
+        ]
     by_gpu: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in summary["cells"]:
         by_gpu[row["gpu_tier"]].append(row)
@@ -897,15 +994,26 @@ def aggregate(
     plan_root: Path = PLAN_ROOT,
     destination: Path | None = None,
     report_destination: Path | None = None,
+    replace_rows_from: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Aggregate validated cells, computing speedup_vs_vanilla independently per GPU."""
+    """Aggregate validated cells, computing speedup_vs_vanilla independently per GPU.
+
+    With `replace_rows_from`, the rows that campaign measured again replace the same rows of `record`
+    (validate_row_replacement: one card per row instead of one card per GPU).
+    """
     from experiments import aggregate_results as agg
 
-    paths = validate_campaign(record, plan_root=plan_root)
+    row_cards: dict[str, dict[str, str]] | None = None
+    if replace_rows_from is None:
+        paths = validate_campaign(record, plan_root=plan_root)
+        selected = [(path, cell, record) for path, cell in zip(paths, record["cells"])]
+    else:
+        selected, row_cards = validate_row_replacement(record, replace_rows_from, plan_root=plan_root)
+        paths = [path for path, _, _ in selected]
     rows_by_gpu: dict[str, list[dict[str, Any]]] = defaultdict(list)
     counter_exclusions: dict[str, list[dict[str, Any]]] = {}
 
-    for path, cell in zip(paths, record["cells"]):
+    for path, cell, source in selected:
         raw_path = path / "raw.vram.jsonl"
         if not raw_path.exists():
             raise ValueError(f"VRAM evidence required for final aggregation: {path}")
@@ -920,7 +1028,7 @@ def aggregate(
         row["gpu_tier"] = cell["gpu"]
         row["modal_gpu"] = cell["modal_gpu"]
         row["attempt_id"] = path.name
-        row["_experiment_id"] = record["campaign_id"]
+        row["_experiment_id"] = source["campaign_id"]
         rows_by_gpu[cell["gpu"]].append(row)
 
     has_vanilla = "vanilla" in record["lanes"]
@@ -942,12 +1050,20 @@ def aggregate(
         },
         "cells": all_rows,
     }
+    if replace_rows_from is not None:
+        result["replaced_rows_from"] = replace_rows_from["campaign_id"]
+        result["card_rule"] = "one card per row"
+        result["row_cards"] = row_cards
+        for cell in replace_rows_from["cells"]:
+            result["all_attempts"].setdefault(cell["key"], [])
+            result["all_attempts"][cell["key"]] += [p.name for p in attempts(replace_rows_from, cell, plan_root)]
     # Present only when non-empty, so summaries of campaigns without exclusions stay unchanged.
     if counter_exclusions:
         result["speculative_counter_exclusions"] = counter_exclusions
 
-    dest = destination or (ROOT / RESULTS_ROOT / f"flexsds_bench_{record['campaign_id']}_summary.json")
-    report_dest = report_destination or (ROOT / RESULTS_ROOT / f"flexsds_bench_{record['campaign_id']}_report.md")
+    name = record["campaign_id"] + (f"+{replace_rows_from['campaign_id']}" if replace_rows_from is not None else "")
+    dest = destination or (ROOT / RESULTS_ROOT / f"flexsds_bench_{name}_summary.json")
+    report_dest = report_destination or (ROOT / RESULTS_ROOT / f"flexsds_bench_{name}_report.md")
     dest.parent.mkdir(parents=True, exist_ok=True)
     report_dest.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1158,7 +1274,7 @@ def format_plan_overview(record: dict[str, Any]) -> str:
             detail = info.get("profile_name") if status == "ready" else info.get("calibrate_command", "calibration required")
             top = info.get("max_batch")
             if status == "ready" and isinstance(top, int) and 0 < top < max(record["concurrencies"]):
-                detail += f" (measured B<={top}; larger batches use B={top} costs)"
+                detail += f" (measured B<={top}; larger batches use extrapolated costs)"
             lines.append(f"  - {gpu:<4} [{status}] {detail}")
     return "\n".join(lines)
 
@@ -1172,6 +1288,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--gpus", default="all", help="Comma-separated GPUs from T4,A10,L40S,A100 or 'all'")
     parser.add_argument("--workloads", default="all", help="Comma-separated workloads from W1_V3,W2,W3 or 'all'")
     parser.add_argument("--lanes", default="all", help="Comma-separated lanes from vanilla,static,adaptive or 'all'")
+    parser.add_argument("--concurrencies", default=None, help="Comma-separated subset of the mode's concurrency levels")
+    parser.add_argument("--replace-rows-from", default=None,
+                        help="aggregate: campaign whose rows (every lane, one card) replace the same rows")
     parser.add_argument("--target", default=DEFAULT_TARGET_MODEL)
     parser.add_argument("--draft", default=DEFAULT_DRAFT_MODEL)
     parser.add_argument("--draft-method", choices=("eagle", "eagle3", "draft_model"), default=DEFAULT_DRAFT_METHOD)
@@ -1249,7 +1368,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             cells = validate_campaign(record)
             print(f"VALID: {len(cells)} cells, {len(cells) * REPEATS * NUM_REQUESTS} measured requests")
         else:
-            aggregate(record)
+            replacement = load_plan(args.replace_rows_from) if args.replace_rows_from else None
+            aggregate(record, replace_rows_from=replacement)
         return 0
 
     sha = args.execution_sha or resolve_git_head()
@@ -1266,6 +1386,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         static_k=args.static_k,
         adaptive_max_k=args.adaptive_max_k,
         profile_dir=args.profile_dir,
+        concurrencies=args.concurrencies,
     )
     if args.action == "plan":
         print(json.dumps(record, indent=2, ensure_ascii=False))

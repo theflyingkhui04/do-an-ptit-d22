@@ -23,7 +23,7 @@ Thiết kế: `openspec/changes/m5-01-web-console/design.md` (bản local). Fron
    `ALTER ROLE demo_writer PASSWORD '...'; ALTER ROLE demo_reader PASSWORD '...';`
    Chuỗi kết nối lấy ở *Connect → Session pooler*, đổi user thành `demo_writer.<project-ref>` / `demo_reader.<project-ref>`.
 2. **Nạp dữ liệu mồi** (máy local, biến môi trường chỉ đặt trong terminal):
-   `DEMO_DATABASE_URL=<chuỗi demo_writer> SUPABASE_URL=... SUPABASE_SERVICE_KEY=... python scripts/seed_demo_db.py`
+   `DEMO_DATABASE_URL=<chuỗi demo_writer> SUPABASE_URL=... SUPABASE_SERVICE_KEY=... python scripts/seed_demo_db.py` (script nằm trên nhánh `develop`, cùng evidence `m5_01_v3_adaptive` mà nó nạp)
    → `{"rows": 25, "written": 25, ...}` (25 hoá đơn W1_v3); chạy lại không nhân đôi.
 3. **Modal** — chỉ OCR (CPU, đã deploy 11/11): `modal deploy -m experiments.modal_ocr_lib`. Model không deploy từ đây: người chạy `flexsds serve` tự bật GPU và dán Endpoint URL vào trang Endpoint của web.
 4. **Render** — *New → Blueprint* từ repo, dùng `render.yaml`; nhập các biến `sync: false`: `DEMO_KEY`, `DEMO_FRONTEND_ORIGINS` (URL Vercel), `DEMO_DATABASE_URL`, `DEMO_READER_DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `MODAL_PROXY_TOKEN_ID`, `MODAL_PROXY_TOKEN_SECRET` (chỉ dùng gọi OCR).
@@ -42,6 +42,6 @@ cd web && NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
 
 ## Test
 
-- `pytest tests/test_api_*.py tests/test_demo_*.py tests/test_eval_demo_questions.py tests/test_invoice_rows.py tests/test_node1_request.py -q`
+- `pytest tests/test_api_*.py tests/test_demo_*.py tests/test_invoice_rows.py tests/test_node1_request.py -q`
 - Test cần Postgres chỉ chạy khi có `DEMO_TEST_DATABASE_URL` (Postgres dùng một lần) và `DEMO_TEST_ALLOW_RESET=1` — chúng xoá và tạo lại schema `demo`. Không bao giờ trỏ vào Supabase.
-- Chấm bộ câu hỏi: `python scripts/eval_demo_questions.py --reference-only` (chỉ DB), hoặc không cờ để chạy cả model → `experiments/results/m5_01_demo_questions_eval.json`.
+- Chấm bộ câu hỏi (script nằm trên nhánh `develop`): `python scripts/eval_demo_questions.py --reference-only` (chỉ DB), hoặc không cờ để chạy cả model → `experiments/results/m5_01_demo_questions_eval.json`.

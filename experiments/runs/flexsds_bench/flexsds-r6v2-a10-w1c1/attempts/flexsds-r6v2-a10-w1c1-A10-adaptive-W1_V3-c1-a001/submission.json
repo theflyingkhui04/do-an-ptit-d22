@@ -1,0 +1,17 @@
+{
+  "gpu": "A10",
+  "lane": "adaptive",
+  "server_run_id": "flexsds-r6v2-a10-w1c1-A10-W1_V3-adaptive-4a856999",
+  "bench_run_id": "flexsds-r6v2-a10-w1c1-A10-adaptive-W1_V3-c1-a001",
+  "expected_profile_sha256": "cb4356ae21826101e44fe465cb8be477f787cf2ea6d617dea58d17d885cb05f7",
+  "cell": {
+    "workload": "W1_V3",
+    "concurrency": 1,
+    "repeats": 5,
+    "num_requests": 32
+  },
+  "commit": "6a651517df70c21eb9f766f9c6fc12f1f63f5e33",
+  "source_digest": null,
+  "submitted_at_utc": "2026-12-01T18:32:44.537771+00:00",
+  "call_id": "fc-01M8S7XMKB9NQ3WHS4NSQG492M"
+}

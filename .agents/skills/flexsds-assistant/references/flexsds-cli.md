@@ -2,18 +2,19 @@
 
 Reconciled 2026-11-27 against develop e53b737 plus fix/m5-01-cli-final-fixes
 (every command run on Windows from outside the checkout). Actual parser/source wins
-over documentation. Version 0.2.5 (tag v0.2.5) or a `pip install -e .` checkout; record the
-execution Git SHA too. PyPI 0.3.4 is yanked: it is tag v0.2.4 under a mistyped
-number, with 9 commands, no `benchmark`, `--gpu {L4,T4,A10G}` defaulting to L4. Only `benchmark --json` emits JSON.
+over documentation. Version 0.4.0 (tag v0.4.0, PyPI `flexsds==0.4.0`) or a `pip install -e .`
+checkout; record the execution Git SHA too. PyPI 0.3.4 is tag v0.2.4 under a mistyped number
+(9 commands, no `benchmark`, `--gpu {L4,T4,A10G}` defaulting to L4) and was yanked on 29/11;
+pin `flexsds==0.4.0`. Only `benchmark --json` emits JSON.
 
 | Command | Arguments / behavior | Effects and exits |
 |---|---|---|
 | --help, --version | Parser exits before detection | Read-only, 0; parser errors 2 |
 | detect | Torch detection, exceptions fall back to CPU/RAM | Inspection, 0; RAM is not VRAM |
-| profile | Lookup: user profiles in ~/.flexsds/profiles first, then measured profiles bundled for every Modal GPU (T4 B<=8, A10, L40S, A100-80GB); a bundled profile of another card with the same SM (e.g. L40S for an L4 or RTX 40xx) is never used; a GPU with no measured profile -> conservative_analytical_fallback (adaptive refuses it). `--benchmark` measures and saves a profile (local CUDA, or `--backend modal --gpu G`), `--measure-mode {fast,full}`, `--batches` (a prefix of 1,2,4,8,16,32; T4 uses 1,2,4,8: the one-step B x 1024 calibration prefill runs out of memory at B=16 even at `--gpu-memory-utilization 0.95`, serving B=32 is fine), `--gpu-memory-utilization` (0.50..0.98, default 0.85) | Lookup is not validated support; `--benchmark --backend modal` spends GPU |
+| profile | Lookup: user profiles in ~/.flexsds/profiles first, then one engine-step profile bundled per Modal GPU (T4, A10, A100-80GB built from campaign telemetry; L40S a bootstrap profile from its component calibration; cells never measured are marked estimated). Component-calibration JSON is not a runtime profile: lookup skips it with a warning and `flexsds profile import <file>` converts it; a bundled profile of another card with the same SM (e.g. L40S for an L4 or RTX 40xx) is never used; a GPU with no measured profile -> no profile; `serve` refuses every endpoint (adaptive, static, vanilla) until `flexsds profile --measure` succeeds. `--measure` measures components and saves a bootstrap step profile (local CUDA, or `--backend modal --gpu G`), `--measure-mode {fast,full}`, `--batches` (a prefix of 1,2,4,8,16,32; T4 uses 1,2,4,8: the one-step B x 1024 calibration prefill runs out of memory at B=16 even at `--gpu-memory-utilization 0.95`, serving B=32 is fine), `--gpu-memory-utilization` (0.50..0.98, default 0.85) | Lookup is not validated support; `--measure --backend modal` spends GPU |
 | inspect | `inspect MODEL [--eagle-version] [--method]` | Reads checkpoint metadata; reports speculative method (e.g. EAGLE-3.1 -> eagle3) |
 | clear | `clear modal` | Removes FlexSDS Modal tokens and the active native Modal profile; explicit intent |
-| benchmark | [plan\|run\|status\|validate\|aggregate\|stop], --campaign-id, --mode {full,fast}, --gpus, --workloads, --lanes, --auto-calibrate, --retry-failed, --yes, --allow-uncommitted, --dry-run, --json. Needs a checkout installed with `pip install -e .` (experiments package + frozen workloads); `modal` client >= 1.6.4 | Multi-GPU 3-node (W1_V3/W2/W3) x 4 GPUs (T4/A10/L40S/A100) x 3 lanes (vanilla/static/adaptive); full=216 cells, fast=108 cells. One Modal container per GPU (exact card: A10 = NVIDIA A10, never A10G), vLLM on localhost so concurrency is real (validated from vLLM /metrics); all lanes eager + async without prefix caching. `run` prints a rough cost per GPU and asks before spending unless --yes; the run continues on Modal if the laptop sleeps (`status` collects finished cells). `stop --campaign-id ID` cancels only that campaign's GPU calls; `stop` without an ID stops the shared `flexsds-benchmark` app and every campaign on it. A profile measured only up to B<max concurrency is accepted; `plan` prints "(measured B<=N; larger batches use B=N costs)". `aggregate` leaves out of α/τ only requests showing the known vLLM 0.30 JSON-grammar post-EOS over-count (rule C1–C6, ≤ 5 % of a cell) and lists them in the summary/report; any other counter anomaly keeps the cell INVALID |
+| benchmark | [plan\|run\|status\|validate\|aggregate\|stop], --campaign-id, --mode {full,fast}, --gpus, --workloads, --lanes, --auto-calibrate, --retry-failed, --yes, --allow-uncommitted, --dry-run, --json. Needs a checkout installed with `pip install -e .` (experiments package + frozen workloads); `modal` client >= 1.6.4 | Multi-GPU 3-node (W1_V3/W2/W3) x 4 GPUs (T4/A10/L40S/A100) x 3 lanes (vanilla/static/adaptive); full=216 cells, fast=108 cells. One Modal container per GPU (exact card: A10 = NVIDIA A10, never A10G), vLLM on localhost so concurrency is real (validated from vLLM /metrics); all lanes eager + async without prefix caching. `run` prints a rough cost per GPU and asks before spending unless --yes; the run continues on Modal if the laptop sleeps (`status` collects finished cells). `stop --campaign-id ID` cancels only that campaign's GPU calls; `stop` without an ID stops the shared `flexsds-benchmark` app and every campaign on it. A profile measured only up to B<max concurrency is accepted; `plan` prints "(measured B<=N; larger batches use extrapolated costs)". `aggregate` leaves out of α/τ only requests showing the known vLLM 0.30 JSON-grammar post-EOS over-count (rule C1–C6, ≤ 5 % of a cell) and lists them in the summary/report; any other counter anomaly keeps the cell INVALID |
 | auth status | Masked stored credentials | Reads ~/.flexsds/credentials; no provider validation or environment-only token report |
 | auth login | --provider {modal,huggingface,cloudflare}, --key; getpass prompt | Writes credentials; never recommend --token with a secret in argv |
 | auth logout | Optional --provider, otherwise all stored providers | Deletes stored keys and matching process environment; explicit intent |
@@ -31,7 +32,7 @@ Serve flags: --target, --draft, --backend {modal,local,colab} (default modal),
 rejected), --port (1..65535, default 8000), --max-num-seqs (default 32), --max-model-len (default 4096; Node 1
 needs 8192), --allow-oom-risk (skip only the VRAM-estimate block; required for the A10 Node 1 endpoint at --max-model-len 8192,
 whose estimate is 23.0 GiB > 21.5 GiB budget, a configuration that served on A10 on 26/11), --background, --deploy, --no-adaptive
-(static), --static-k N (1..8, requires --no-adaptive), --vanilla (target only, no --draft),
+(static), --static-k N (1..8, requires --no-adaptive), --vanilla (target only, no --draft); every mode needs a calibrated GPU,
 --match-adaptive-runtime (static/vanilla run eager + async like adaptive), --no-prefix-caching,
 --no-step-telemetry, --eagle-version {1,2,3,3.1}, --allow-fallback (deprecated, no effect), --dry-run,
 --scaledown-window (Modal: seconds the GPU stays up after the last request, 2..3600, default 300; a longer cold
@@ -61,6 +62,14 @@ grid shorter than --max-num-seqs is accepted with "Profile measured up to B=N" (
 planner uses the nearest measured batch). Launch failure
 returns 1; foreground child exits propagate. Started process/background PID/
 successful deployment is not endpoint readiness or performance evidence.
+In an interactive terminal (stdin and stdout are TTYs) the started endpoint shows a menu: Watch log /
+Realtime chat with deployed LLM / Export API config JSON (for web demo). Only the export item writes
+a secret-free JSON (default ./serving_config.json: endpoint, served_model, target_model, draft_model,
+draft_method, eagle_version, enable_adaptive, target_gpu, hardware.device_name = NVIDIA T4/A10/L40S/A100
+on Modal, the local GPU name otherwise). The web console imports it under Edit endpoint -> Import
+serving_config.json to fill display-only notes (chip, decoding, target, draft); they never change a
+measurement. Without a TTY (agents, pipes) there is no menu and no file: tell the user to export from
+their own terminal or pick the notes by hand. CLI endpoints have no API key.
 ADAPTIVE_ENABLE_VRAM_GUARD controls runtime speculative budgets separately.
 
 ## Backend details
@@ -70,7 +79,8 @@ duckhoi/qwen2.5-7b-eagle3.1-speculator. Never substitute these for user inputs.
 Qwen/Qwen2.5-0.5B-Instruct selects draft_model, not eagle3. Adaptive commands add
 AdaptiveAsyncScheduler, LineageUniProcExecutor and per-request metrics.
 --no-adaptive keeps static speculation and omits the custom scheduler/executor
-and dynamic batch lookup; it does not make a vanilla baseline.
+and dynamic batch lookup; it does not make a vanilla baseline. Like --vanilla it is refused (exit 1)
+on a GPU without a measured profile.
 Port conflict stops Popen, but probing is not atomic reservation.
 Background/stop are POSIX-only. Never stop an unrelated/stale PID.
 

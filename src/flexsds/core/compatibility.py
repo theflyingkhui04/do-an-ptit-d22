@@ -58,7 +58,6 @@ class CompatibilityReport:
     detection_evidence: str = ""
     method_supported: bool = False
     checkpoint_verified: bool = False
-    runtime_policy: str = "Not configured"
     eagle_version: str = "Unknown"
     vocabulary_status: str = "Unknown"
     runtime_overhead_mb: float = 0.0
@@ -361,7 +360,6 @@ def check_compatibility(
             return report
         report.method_supported = True
         report.draft_method = detection.backend_method
-        report.runtime_policy = "Sequential EAGLE drafting (vLLM method=" + report.draft_method + ")"
         if report.draft_method == "eagle":
             report.warnings.append("EAGLE-1/2 share a checkpoint format. The vLLM eagle path uses sequential "
                                    "drafting; checkpoint recognition does not enable EAGLE-2 confidence-adaptive trees.")

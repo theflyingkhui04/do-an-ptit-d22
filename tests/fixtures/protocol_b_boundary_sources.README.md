@@ -15,7 +15,8 @@ License: Apache-2.0, included in `protocol_b_boundary_LICENSE.txt`.
 
 `protocol_b_boundary_v2_v030.json.gz` contains only the unmodified V2 sampler
 from checkpoint `31d31f242af55faecb262114e738aa0340c07429`, under
-`experiments/runs/m2_03/boundary279_20261018T115933Z_0267339f/vllm-v2-executed-sources/`.
+`experiments/runs/m2_03/boundary279_20261018T115933Z_0267339f/vllm-v2-executed-sources/`
+(M2-03 evidence, kept on the `develop` branch).
 Its SHA-256 is `832c9945d201a1e730ff9b4b52076aa83bd4a5064e1e4cfea952cf84d4a8d1f0`.
 The existing V1 fixture and historical experiment outputs are unchanged.
 

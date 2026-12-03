@@ -1,9 +1,17 @@
 """CPU-only 1,000 scheduler/controller lifecycle steps, not a GPU leak test."""
 import json
 
+import pytest
+
 from test_adaptive_scheduler_glue import (scheduler_module, build, make_request,
                                          add_running, retire)
 from src.server.lineage import release_ledger
+
+
+@pytest.fixture(autouse=True)
+def _full_step_telemetry(monkeypatch):
+    """Reads the per-request verification_feedback records, i.e. ADAPTIVE_STEP_TELEMETRY_MODE=full."""
+    monkeypatch.setattr("src.server.budget_planner.DEFAULT_STEP_TELEMETRY_MODE", "full")
 
 
 def test_1000_steps_with_feedback_cleanup_and_lineage_release(scheduler_module, monkeypatch, tmp_path):

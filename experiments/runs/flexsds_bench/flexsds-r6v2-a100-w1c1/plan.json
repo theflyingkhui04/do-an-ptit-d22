@@ -1,0 +1,77 @@
+{
+  "schema_version": "flexsds-bench-v1",
+  "campaign_id": "flexsds-r6v2-a100-w1c1",
+  "commit": "6a651517df70c21eb9f766f9c6fc12f1f63f5e33",
+  "mode": "fast",
+  "gpus": [
+    "A100"
+  ],
+  "workloads": [
+    "W1_V3"
+  ],
+  "lanes": [
+    "vanilla",
+    "static",
+    "adaptive"
+  ],
+  "concurrencies": [
+    1
+  ],
+  "target_model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
+  "draft_model": "duckhoi/qwen2.5-7b-eagle3.1-speculator",
+  "draft_method": "eagle3",
+  "static_k": 3,
+  "adaptive_max_k": 4,
+  "match_adaptive_runtime": true,
+  "disable_prefix_caching": true,
+  "use_heterogeneous_vocab": false,
+  "vllm_runtime": "vllm-0.30.0-plus-backport-55708",
+  "warmup": 3,
+  "repeats": 5,
+  "num_requests": 32,
+  "sample_policy": "cycle-rotate",
+  "lifecycle": "one-container-per-gpu",
+  "total_cells": 3,
+  "total_measured_requests": 480,
+  "cells": [
+    {
+      "key": "A100__vanilla__W1_V3__c1",
+      "gpu": "A100",
+      "modal_gpu": "A100-80GB",
+      "dtype_profile": "l4-bf16",
+      "environment_profile": "modal-a100-v1",
+      "lane": "vanilla",
+      "workload": "W1_V3",
+      "concurrency": 1,
+      "max_model_len": 8192,
+      "timeout_s": 600,
+      "vllm_runtime": "backport-55708"
+    },
+    {
+      "key": "A100__static__W1_V3__c1",
+      "gpu": "A100",
+      "modal_gpu": "A100-80GB",
+      "dtype_profile": "l4-bf16",
+      "environment_profile": "modal-a100-v1",
+      "lane": "static",
+      "workload": "W1_V3",
+      "concurrency": 1,
+      "max_model_len": 8192,
+      "timeout_s": 600,
+      "vllm_runtime": "backport-55708"
+    },
+    {
+      "key": "A100__adaptive__W1_V3__c1",
+      "gpu": "A100",
+      "modal_gpu": "A100-80GB",
+      "dtype_profile": "l4-bf16",
+      "environment_profile": "modal-a100-v1",
+      "lane": "adaptive",
+      "workload": "W1_V3",
+      "concurrency": 1,
+      "max_model_len": 8192,
+      "timeout_s": 600,
+      "vllm_runtime": "backport-55708"
+    }
+  ]
+}

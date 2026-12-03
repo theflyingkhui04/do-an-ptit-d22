@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from experiments import benchmark_harness as harness
-from experiments import run_m2_campaign as campaign
 
 
 def test_existing_cli_supports_adaptive_without_duplicate_engine_flag():
@@ -17,16 +16,6 @@ def test_existing_cli_supports_adaptive_without_duplicate_engine_flag():
     assert args.repeats == 5
     assert harness.resolve_concurrencies(args) == [1, 2, 4, 8, 16, 32]
     assert not hasattr(args, "engine")
-
-
-def test_all_planned_commands_are_valid_harness_cli(tmp_path):
-    for item in campaign.build_plan(tmp_path / "attempt"):
-        with patch.object(sys, "argv", item["harness"][1:]):
-            args = harness.parse_args()
-        assert args.lane in ("vanilla", "static", "adaptive")
-        assert args.repeats >= 5
-        assert args.workload_file.is_file()
-        assert not args.overwrite and not args.skip_env_check
 
 
 @pytest.mark.parametrize("concurrency,expected", [(1, 3), (2, 3), (4, 4), (8, 8), (16, 16), (32, 32)])

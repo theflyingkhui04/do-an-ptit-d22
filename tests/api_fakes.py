@@ -76,6 +76,14 @@ class FakeStore:
                                      "storage_path": storage_path, "lane": run.lane}
         return invoice_id
 
+    def find_invoice_for_image(self, storage_path, sample_id=None):
+        for invoice_id, row in self.invoices.items():
+            if row.get("storage_path") == storage_path:
+                return invoice_id
+            if sample_id and row.get("source") == "devset" and row.get("sample_id") == sample_id:
+                return invoice_id
+        return None
+
     def list_invoices(self, limit=200):
         return [{"invoice_id": k, "source": v["source"]} for k, v in self.invoices.items()][:limit]
 

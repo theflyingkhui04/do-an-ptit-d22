@@ -5,16 +5,13 @@ import json
 from pathlib import Path
 
 import pytest
+from tests._runtime_profiles import a10_runtime_profile
 
 from flexsds.server.local_runner import LocalServingRunner
 
 A10G_PROFILE_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "src"
-    / "flexsds"
-    / "profiles"
-    / "profile_sm_86_remote_a10g_fcda5486b12d.json"
-)
+    Path(__file__).resolve().parent / "fixtures" / "profiles" / "a10_component_calibration.json"
+)  # A10 component calibration (a copy of the campaign evidence kept on develop; no longer packaged)
 
 
 def _base_pair_cfg(**overrides):
@@ -37,7 +34,7 @@ def _base_pair_cfg(**overrides):
 def test_adaptive_on_and_static_matched_share_identical_v1_eager_contract():
     """AC-01: Adaptive ON và Static matched dùng chung 100% cờ V1 eager và env runner."""
     runner = LocalServingRunner()
-    on_cfg = _base_pair_cfg(enable_adaptive=True, profile_path=str(A10G_PROFILE_PATH))
+    on_cfg = _base_pair_cfg(enable_adaptive=True, profile_path=str(a10_runtime_profile()))
     static_matched_cfg = _base_pair_cfg(
         enable_adaptive=False,
         match_adaptive_runtime=True,
@@ -107,6 +104,8 @@ def test_setup_environment_strips_leaked_shell_vars_for_off_modes(monkeypatch):
     monkeypatch.setenv("ADAPTIVE_STEP_TELEMETRY_PATH", "/tmp/steps.jsonl")
     monkeypatch.setenv("ADAPTIVE_STARTUP_TELEMETRY_PATH", "/tmp/lineage.jsonl")
     monkeypatch.setenv("ADAPTIVE_CONTROLLER_KWARGS", '{"initial_alpha": 0.5}')
+    monkeypatch.setenv("ADAPTIVE_LINEAGE_STEP_EVENTS", "1")
+    monkeypatch.setenv("ADAPTIVE_COST_CORRECTION", "off")
 
     default_env = runner.setup_environment({"serving": {"enable_adaptive": False}})
     for var in (
@@ -116,6 +115,8 @@ def test_setup_environment_strips_leaked_shell_vars_for_off_modes(monkeypatch):
         "ADAPTIVE_STEP_TELEMETRY_PATH",
         "ADAPTIVE_STARTUP_TELEMETRY_PATH",
         "ADAPTIVE_CONTROLLER_KWARGS",
+        "ADAPTIVE_LINEAGE_STEP_EVENTS",
+        "ADAPTIVE_COST_CORRECTION",
     ):
         assert var not in default_env
 
@@ -129,6 +130,8 @@ def test_setup_environment_strips_leaked_shell_vars_for_off_modes(monkeypatch):
         "ADAPTIVE_STEP_TELEMETRY_PATH",
         "ADAPTIVE_STARTUP_TELEMETRY_PATH",
         "ADAPTIVE_CONTROLLER_KWARGS",
+        "ADAPTIVE_LINEAGE_STEP_EVENTS",
+        "ADAPTIVE_COST_CORRECTION",
     ):
         assert var not in matched_env
 
@@ -254,6 +257,8 @@ def test_cli_static_matched_local_dry_run_builds_expected_contract(monkeypatch, 
     )
     fake_preflight = SimpleNamespace(report=fake_report, launch_reasons=lambda allow_oom: [])
     monkeypatch.setattr(cli_main, "evaluate_serving_preflight", lambda *a, **kw: fake_preflight)
+    from flexsds.core.hardware import HardwareInfo
+    monkeypatch.setattr(cli_main, "detect_hardware", lambda: HardwareInfo("NVIDIA A10", "sm_86", 23028, 22000, "12.4", True))  # calibrated local GPU
 
     rc = cli_main.main(
         [

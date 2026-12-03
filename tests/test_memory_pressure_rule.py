@@ -3,11 +3,12 @@ import pytest
 
 from src.proposer.adapter import AdaptiveProposerAdapter
 from src.proposer.controller import AdaptiveDraftController
+from tests._cost_tables import k3_profile
 
 
 def make_controller(**kwargs) -> AdaptiveDraftController:
-    # initial_alpha=0.80 -> Budget Rule selects k=3 when there is no memory pressure
-    params = {"initial_alpha": 0.80}
+    # initial_alpha=0.80 on the measured K3 table -> k=3 when there is no memory pressure
+    params = {"initial_alpha": 0.80, "cost_profile": k3_profile()}
     params.update(kwargs)
     return AdaptiveDraftController(**params)
 
@@ -119,7 +120,7 @@ def test_invalid_thresholds_rejected():
 
 
 def test_adapter_passes_kv_cache_usage_and_skips_draft():
-    adapter = AdaptiveProposerAdapter(controller_kwargs={"initial_alpha": 0.95})
+    adapter = AdaptiveProposerAdapter(controller_kwargs={"initial_alpha": 0.95, "cost_profile": k3_profile()})
     draft_calls = []
 
     def draft_generator(k):

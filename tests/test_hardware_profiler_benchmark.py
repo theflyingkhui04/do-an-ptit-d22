@@ -54,7 +54,10 @@ def test_modal_dispatch_and_roundtrip(tmp_path, monkeypatch):
     model, path = cm.run_hardware_micro_benchmark(hw, 'target', 'draft', target_dir=tmp_path, backend='modal')
     assert calls[0][0]['target_gpu'] == 'A10'
     assert model.matrix[(2, 1)] == 17.0
-    cm.validate_measured_profile(json.loads(path.read_text()), hw, 'target', 'draft')
+    saved = json.loads(path.read_text())
+    # Calibration measures components but saves a bootstrap engine-step profile (design §15).
+    assert (saved['metadata']['schema'], saved['metadata']['measurement_status']) == ('flexsds-step-v1', 'bootstrap')
+    cm.validate_profile(saved, hw, 'target', 'draft')
 
 
 @pytest.mark.parametrize('damage', ['sample', 'matrix', 'missing', 'duplicate', 'shape', 'hash', 'model'])
@@ -150,7 +153,7 @@ def test_packaged_a10_profile_is_verified_and_matches_models(tmp_path, monkeypat
         target_model='Qwen/Qwen2.5-7B-Instruct-AWQ',
         draft_model='duckhoi/qwen2.5-7b-eagle3.1-speculator')
     assert model is not None
-    assert name == 'profile_sm_86_remote_a10g_fcda5486b12d.json'
+    assert name.startswith('profile_sm_86_remote_a10_step_')  # engine-step profile preferred (r6-step-cost-profile)
     assert cm.load_profile_for_hardware(hw, strict=True, target_model='other') == (None, '')
     other = HardwareInfo('NVIDIA RTX 3090', 'sm_86', 0, 0, '', True)
     assert cm.load_profile_for_hardware(other, strict=True) == (None, '')

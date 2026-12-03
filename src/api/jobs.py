@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from collections.abc import Callable
@@ -27,6 +28,8 @@ V1_PROMPT = REPO_ROOT / "src/pipeline/prompts/node1_extractor_system.md"
 FULL_RECEIPT_RULES = REPO_ROOT / "src/pipeline/prompts/node1_full_receipt_rules.md"
 NODE1_MAX_TOKENS = 3072
 CONTENT_TYPES = {"jpg": "image/jpeg", "png": "image/png"}
+# The console's sample buttons upload these files; each is named after its devset sample id.
+SAMPLE_IMAGES = REPO_ROOT / "web/public/samples"
 
 log = logging.getLogger("src.api.jobs")
 STEP_LABELS = {"ocr": "OCR", "node1": "Node 1", "saving": "lưu"}
@@ -59,8 +62,16 @@ def _waiting(who: str, event: dict[str, Any]) -> str:
 
 
 @lru_cache(maxsize=1)
+def sample_ids_by_digest() -> dict[str, str]:
+    """sha256 of each sample image of the web console -> the devset sample id of the invoice it shows."""
+    if not SAMPLE_IMAGES.is_dir():
+        return {}
+    return {hashlib.sha256(path.read_bytes()).hexdigest(): path.stem for path in sorted(SAMPLE_IMAGES.glob("*.jpg"))}
+
+
+@lru_cache(maxsize=1)
 def node1_system_prompt() -> str:
-    """Prompt ``node1_extractor.v2``: identical to experiments/configs/w1_v2/system_prompt.md."""
+    """Prompt ``node1_extractor.v2``: identical to experiments/configs/w1_v3/system_prompt.md."""
     return compose_node1_prompt_v2(V1_PROMPT.read_text(encoding="utf-8"),
                                    FULL_RECEIPT_RULES.read_text(encoding="utf-8"))
 
@@ -145,7 +156,9 @@ class InvoicePipeline:
 
     def _run(self, job_id: str, data: bytes, ext: str, endpoints: list[dict], baseline_id: str | None,
              result: dict, events: JobLog) -> str:
-        storage_path = f"uploads/{job_id}.{ext}"
+        # Stored under its content hash: running the same image again finds the invoice it already gave.
+        digest = hashlib.sha256(data).hexdigest()
+        storage_path = f"uploads/{digest[:32]}.{ext}"
         if self.storage is not None:
             self.storage.upload(storage_path, data, CONTENT_TYPES[ext])
         result["storage_path"] = storage_path
@@ -173,12 +186,18 @@ class InvoicePipeline:
             raise JobFailed("node1", errors)
         success: Node1Success = outcomes[stored]["success"]
         payload = success.canonical_payload
-        result["stored_endpoint"] = stored
-        result["stored_from_fallback"] = stored != primary
         result["invoice"] = payload
         result["grounding"] = grounding_report(payload, text)
         result["item_check"] = {"lines": [line_consistent(item) for item in payload.get("items") or []],
                                 "invoice_sum": invoice_sum_consistent(payload)}
+
+        existing = self.store.find_invoice_for_image(storage_path, sample_ids_by_digest().get(digest))
+        if existing is not None:  # 03/12: every rerun of a sample used to add one more copy of its invoice
+            result["already_saved"] = result["invoice_id"] = existing
+            events.add("system", "info", f"Ảnh này đã có trong cơ sở dữ liệu (hoá đơn {existing}); không lưu thêm")
+            return existing
+        result["stored_endpoint"] = stored
+        result["stored_from_fallback"] = stored != primary
 
         report = outcomes[stored]["report"]
         fallback = " (endpoint chọn đầu bị lỗi, lấy kết quả của mốc)" if stored != primary else ""

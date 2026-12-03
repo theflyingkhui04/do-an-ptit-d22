@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from src.api.questions import (
+    ANSWER_PROMPT,
+    ANSWER_PROMPT_VERSION,
     NO_DATA_ANSWER,
+    NODE2_PROMPT,
+    NODE2_PROMPT_VERSION,
     QuestionService,
     _table_text,
     build_node2_prompt,
+    check_demo_sql,
     foreign_words,
     numbers_are_grounded,
+    ungrounded_numbers,
 )
 from tests.api_fakes import HEADERS, FakeCaller, FakeStore, build, endpoint
 
@@ -91,7 +98,7 @@ def test_answerable_question():
     assert result["rows"] == [[4930094.0]] and result["answer"].endswith("4.930.094 đồng.")
     assert result["repairs"] == 0
     assert [c["step"] for c in result["calls"]] == ["node2", "answer"]
-    assert result["prompt_versions"] == {"node2": "node2_text_to_sql_demo.v3", "answer": "node3_answer_demo.v1"}
+    assert result["prompt_versions"] == {"node2": "node2_text_to_sql_demo.v4", "answer": "node3_answer_demo.v2"}
 
 
 def test_rejected_sql_is_repaired_once_and_never_executed():
@@ -288,7 +295,7 @@ def test_answer_table_writes_whole_floats_without_the_trailing_zero():
     """Replayed on vanilla (no speculative decoding): with "75000.0" in the table, Qwen2.5-7B-AWQ wrote
     "75.000. beğen" (greedy, 3/3); with "75000" it ended the sentence cleanly."""
     assert _table_text(["t", "avg", "name", "n"], [[75000.0, 170003.24, "MINIMART", None], [541500.0, 0.5, "x", 3]]) == (
-        "t | avg | name | n\n75000 | 170003.24 | MINIMART | \n541500 | 0.5 | x | 3")
+        "t | avg | name | n\n75000 | 170003.24 | MINIMART | không có\n541500 | 0.5 | x | 3")
 
 
 def test_the_answer_prompt_gets_whole_numbers():
@@ -298,3 +305,50 @@ def test_the_answer_prompt_gets_whole_numbers():
     qa.answer("Tổng tiền là bao nhiêu?")
     user = answer.calls[0]["messages"][-1]["content"]
     assert "75000\n" in user + "\n" and "75000.0" not in user
+
+
+# ---------------------------------------------------------------- 03/12 web demo audit on the prod stack
+def test_top_orderings_put_rows_without_a_value_last():
+    """Q2 "Mặt hàng nào được mua nhiều nhất?": PostgreSQL sorts NULL first in DESC, so an item whose receipts
+    print no quantity (SUM = NULL) came out as the most bought one."""
+    sql = check_demo_sql("SELECT description, SUM(quantity_value) AS tong_so_luong FROM v_item_facts "
+                         "GROUP BY description ORDER BY tong_so_luong DESC LIMIT 1")
+    assert "ORDER BY tong_so_luong DESC NULLS LAST" in sql
+    assert "NULLS" not in check_demo_sql("SELECT issued_date FROM v_invoice_facts ORDER BY issued_date")
+
+
+def test_empty_cells_reach_the_answer_model_as_khong_co():
+    assert _table_text(["description", "tong_so_luong"], [["Sua kun cam dau", None]]) == (
+        "description | tong_so_luong\nSua kun cam dau | không có")
+
+
+def test_answer_prompt_v2_has_no_figure_to_copy_and_explains_empty_cells():
+    """v1 showed "ví dụ 4930094 ghi là 4.930.094"; with an empty cell the model answered 4.930.094 (Q2, both lanes)."""
+    text = ANSWER_PROMPT.read_text(encoding="utf-8")
+    assert ANSWER_PROMPT_VERSION == "node3_answer_demo.v2" and ANSWER_PROMPT_VERSION in text
+    assert not re.search(r"\d{4,}", text)
+    assert "không có" in text
+
+
+def test_node2_prompt_v4_names_the_columns_for_spending_and_tax_words():
+    """Q1 summed subtotal_value for "chi tiêu"; Q6 used a column vat_rate that the views do not have."""
+    text = NODE2_PROMPT.read_text(encoding="utf-8")
+    assert NODE2_PROMPT_VERSION == "node2_text_to_sql_demo.v4" and NODE2_PROMPT_VERSION in text
+    lines = text.splitlines()
+    assert any("chi tiêu" in line and "total_amount_value" in line for line in lines)
+    assert any("thuế suất" in line and "tax_rate" in line for line in lines)
+    assert any("loại thuế" in line and "tax_name" in line for line in lines)
+
+
+def test_remaining_rows_and_list_ordinals_are_not_unverified_numbers():
+    rows = [[f"2020-09-{day}", 1000.0 * day] for day in range(11, 21)]
+    answer = "Năm ngày đầu: 11.000, 12.000, 13.000, 14.000 và 15.000. Còn lại 5 dòng nữa."
+    assert ungrounded_numbers(answer, rows, "Tổng tiền theo từng ngày?", listing=True) == []
+    # 03/12 live Q5: the model listed 9 of 10 rows, not 5, and said one row was left
+    nine = "Chín ngày: 11.000, 12.000, 13.000, 14.000, 15.000, 16.000, 17.000, 18.000, 19.000. Còn lại 1 dòng nữa."
+    assert ungrounded_numbers(nine, rows, "Tổng tiền theo từng ngày?", listing=True) == []
+    # a report (no listing rule) still flags a small invented number
+    assert ungrounded_numbers("Tổng 11.000, tăng 7%.", rows, "báo cáo") == ["7"]
+    listed = "Danh sách:\n1. A: 1.000\n9. B: 9.000\n10. C: 10.000"
+    assert ungrounded_numbers(listed, [["A", 1000.0], ["B", 9000.0], ["C", 10000.0]], "câu hỏi") == []
+    assert ungrounded_numbers("Tổng số lượng là 4.930.094.", [["Sua kun cam dau", None]], "câu hỏi") == ["4.930.094"]

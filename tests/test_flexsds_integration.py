@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def machine(monkeypatch):
-    hw = HardwareInfo("Mock GPU", "sm_89", 24000, 23000, "test", True)
+    # a card with a packaged measured profile: every endpoint needs a calibrated GPU
+    hw = HardwareInfo("NVIDIA A10", "sm_86", 24000, 23000, "test", True)
     monkeypatch.setattr(cli, "detect_hardware", lambda: hw)
     monkeypatch.setattr(cli, "print_banner", lambda hw: None)
     return hw
@@ -68,6 +69,26 @@ def test_oom_preview_with_override_is_zero_and_never_starts_process(machine, mon
     assert "Dry-run execution command" in output
     assert "not a readiness check" in output
     popen.assert_not_called()
+
+
+def test_preview_prints_the_summary_and_the_command_without_warning_or_suggestion_lines(machine, capsys):
+    assert cli.main(PAIR + ["--backend", "modal", "--gpu", "A10", "--dry-run"]) == 0
+    output = capsys.readouterr().out
+    assert "Compatibility: COMPATIBLE" in output
+    assert "Dry-run command" in output
+    for hidden in ("VRAM is an estimate", "native EAGLE d2t mapping"):
+        assert hidden not in output, hidden
+
+
+def test_refused_pair_tells_its_reason_once(machine, monkeypatch, capsys):
+    from flexsds.core.model_inspection import InspectionError, ModelFiles
+    def unavailable(*a, **kw):
+        raise InspectionError("Missing model metadata")
+    monkeypatch.setattr(ModelFiles, "config", unavailable)
+    assert cli.main(PAIR + ["--backend", "modal", "--dry-run"]) == 2
+    output = capsys.readouterr().out
+    assert output.count("Missing model metadata") == 1
+    assert "Launch blocked: Cannot verify draft metadata/checkpoint: Missing model metadata" in output
 
 
 @pytest.mark.parametrize("backend", ["local", "modal"])

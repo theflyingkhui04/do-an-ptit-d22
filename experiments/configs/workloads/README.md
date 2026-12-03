@@ -2,6 +2,9 @@
 
 This directory stores source prompt sets for M1 benchmark workload packages.
 
+The builder script and the first W1/W2/W3 packages are kept on the `develop` branch; the frozen packages in use are
+`experiments/configs/w1_v3`, `w2_v2` and `w3_v2`.
+
 - `w2_text_to_sql.jsonl`: medium-entropy Vietnamese Text-to-SQL prompts over a VAT invoice schema.
 - `w3_free_analysis.jsonl`: high-entropy Vietnamese free-form VAT analysis prompts.
 

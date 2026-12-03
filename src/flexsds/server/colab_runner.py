@@ -15,25 +15,29 @@ class ColabServingRunner:
     )
 
     def get_colab_instructions(self, target_gpu: str = "T4") -> Dict[str, Any]:
-        """Returns notebook URL and instructions for running FlexSDS on Google Colab."""
+        """Returns notebook URL and instructions for running FlexSDS on Google Colab.
+
+        ``cost_profile`` names the packaged measured profile of that card, or is None when the card has never been
+        calibrated (`flexsds serve` then refuses it until `flexsds profile --measure` succeeds).
+        """
+        from flexsds.core.cost_model import load_profile_for_hardware
+        from flexsds.core.hardware import build_remote_hardware_info
+
         gpu_upper = target_gpu.upper()
         if "T4" in gpu_upper:
-            profile = "profile_sm75_t4.json"
             runtime_desc = "T4 GPU (Free on Google Colab)"
         elif "L4" in gpu_upper:
-            profile = "profile_sm89_l4.json"
             runtime_desc = "L4 GPU (Colab Pro)"
         elif "A100" in gpu_upper:
-            profile = "profile_sm80_a100.json"
             runtime_desc = "A100 GPU (Colab Pro+)"
         else:
-            profile = "profile_sm75_t4.json"
             runtime_desc = f"{target_gpu} GPU"
+        _, profile = load_profile_for_hardware(build_remote_hardware_info("colab", target_gpu), strict=True)
 
         return {
             "notebook_url": self.COLAB_NOTEBOOK_URL,
             "recommended_runtime": runtime_desc,
-            "cost_profile": profile,
+            "cost_profile": profile or None,
             "tunnel_method": "cloudflared",
             "steps": [
                 "1. Open Google Colab and upload the configured notebook from the local path shown below.",

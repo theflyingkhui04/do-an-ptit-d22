@@ -16,10 +16,10 @@ from collections.abc import Callable
 from typing import Any
 
 from src.api.questions import (
-    _NUMBER,
     QuestionService,
     _table_text,
     foreign_words,
+    quoted_numbers,
     ungrounded_numbers,
 )
 from src.api.report_data import build_snapshot, scope_label
@@ -154,6 +154,12 @@ class ReportService:
         metrics = caller.last_metrics.as_dict() if getattr(caller, "last_metrics", None) else {}
         return response, metrics
 
+    def source_data(self, limit: int | None) -> dict[str, Any]:
+        """The fixed tables of a scope, as the web shows them before any report: no model call."""
+        snapshot = build_snapshot(self.store.run_readonly, limit)
+        return {"scope": {"limit": snapshot["limit"], "invoice_count": snapshot["invoice_count"],
+                          "label": scope_label(snapshot["limit"])}, "tables": snapshot["tables"]}
+
     def run_request(self, request: str, limit: int | None, caller: Any) -> dict[str, Any]:
         """Node 3 on its own: fixed tables of the scope, charts chosen by the model, then the report."""
         started = self._clock()
@@ -204,7 +210,7 @@ class ReportService:
 
         rows = [row for t in tables for row in t["rows"]]
         context = " ".join([request, scope, str(count), template, *(t["title"] for t in tables)])
-        out["number_check"] = {"numbers": len(_NUMBER.findall(report["text"])),
+        out["number_check"] = {"numbers": len(quoted_numbers(report["text"])),
                                "ungrounded": ungrounded_numbers(report["text"], rows, context)}
         out["language_check"] = {"foreign_words": foreign_words(report["text"])}
         return out
@@ -239,7 +245,7 @@ class ReportService:
         metrics = caller.last_metrics.as_dict() if node3.status == "ok" and getattr(caller, "last_metrics", None) else {}
         return {"questions": results, "invoice_count": count,
                 "report": {**node3.to_dict(), "text": text, "metrics": metrics},
-                "number_check": {"numbers": len(_NUMBER.findall(text)),
+                "number_check": {"numbers": len(quoted_numbers(text)),
                                  "ungrounded": ungrounded_numbers(text, rows, context)},
                 "language_check": {"foreign_words": foreign_words(text)},
                 "timings_ms": {"node2": node2_ms, "node3": node3_ms}}

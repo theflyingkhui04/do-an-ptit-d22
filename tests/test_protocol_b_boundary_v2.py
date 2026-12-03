@@ -13,7 +13,6 @@ import numpy as np
 
 from experiments import protocol_b_boundary_observer as observer
 from experiments.protocol_b import EvidenceError
-from experiments.protocol_b_boundary import validate_boundary
 from experiments.protocol_b_boundary_sources import transform
 
 
@@ -68,37 +67,6 @@ class V2ObserverTests(unittest.TestCase):
         return [e for p in (self.root / "observer").glob("*.json")
                 if (e := json.loads(p.read_text()))["kind"] == kind]
 
-    def test_actual_position_nonzero_flat_row_and_request_slot_bind_to_279(self):
-        self.start()
-        self.processed()
-        self.finish()
-        event, = self.events("forward")
-        self.assertEqual(event["target_row"], dict(row=0, flat_index=2, position=454,
-                                                generated_index=279, role="bonus"))
-        self.assertEqual(event["request_id"], self.rid)
-        self.assertEqual(event["idx_mapping"], [3])
-        self.assertEqual(event["logits_indices"], [2])
-        self.assertEqual(event["active_query"], [[452, 7], [453, 7], [454, 7]])
-        self.assertEqual(event["sampled_token_ids"], [[79126]])
-        self.assertEqual((event["num_sampled"], event["num_rejected"]), ([1], [0]))
-        self.assertEqual(event["processed_capture_point"], "v2_pre_gumbel_after_top_k_top_p")
-        record = dict(response_id="chatcmpl-test", prompt_token_ids=[8] * 176,
-                      token_ids=[7] * 279 + [79126] + [6] * 4)
-        events = [event, dict(kind="account_after", request_id=self.rid, stale=False,
-                             output_count=280, committed_ids=record["token_ids"][:280]),
-                  dict(kind="cache_lookup", request_id=self.rid,
-                       cached_prefix_tokens=96, external_cached_tokens=0)]
-        result, _ = validate_boundary(record, events, self.root)
-        self.assertTrue(result["sampling_emission_agree"])
-        for changed in (events[1:], events + [event]):
-            with self.assertRaises(EvidenceError):
-                validate_boundary(record, changed, self.root)
-        for key, bad in (("expanded_idx_mapping", [2]), ("num_sampled", [0]),
-                         ("sampled_token_ids", [[128273]])):
-            changed = copy.deepcopy(events)
-            changed[0][key] = bad
-            with self.subTest(key=key), self.assertRaises(EvidenceError):
-                validate_boundary(record, changed, self.root)
 
     def test_raw_and_processed_snapshots_own_data_after_inputs_mutate(self):
         self.start()

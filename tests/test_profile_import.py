@@ -12,16 +12,18 @@ from test_hardware_profiler_benchmark import measured_profile
 
 
 def test_import_measured_profile_is_cataloged_and_discovered(measured_profile, tmp_path, monkeypatch):
+    # A component calibration is imported as a bootstrap engine-step profile (design §15).
+    from flexsds.core.step_profile import make_bootstrap_profile
     monkeypatch.setattr(cm, 'USER_PROFILES_DIR', tmp_path)
     text = json.dumps(measured_profile)
     path, status = import_profile(text)
-    assert status == 'measured'
-    assert json.loads(path.read_text()) == measured_profile
+    assert status == 'bootstrap'
+    assert json.loads(path.read_text()) == json.loads(json.dumps(make_bootstrap_profile(measured_profile)))
     again, _ = import_profile(json.dumps(measured_profile, indent=2))
     assert again == path
     with sqlite3.connect(tmp_path/'profiles.sqlite3') as db:
         rows = db.execute('SELECT filename,device,status FROM profiles').fetchall()
-    assert rows == [(path.name, measured_profile['metadata']['device'], 'measured')]
+    assert rows == [(path.name, measured_profile['metadata']['device'], 'bootstrap')]
     model, name = cm.load_profile_for_hardware(custom_profile_path=path, strict=True)
     assert name == path.name and model is not None
     # Automatic hardware lookup must also find the imported artifact.
@@ -31,9 +33,8 @@ def test_import_measured_profile_is_cataloged_and_discovered(measured_profile, t
     _, name = cm.load_profile_for_hardware(hw, strict=True)
     assert name == path.name
 
-
 def test_legacy_is_stored_without_bypassing_serving_validation(tmp_path):
-    legacy = Path(__file__).resolve().parents[1]/'src/flexsds/profiles/profile_sm75_t4.json'
+    legacy = Path(__file__).resolve().parents[1]/'tests/fixtures/profiles/legacy_vendor_t4.json'
     path, status = import_profile(legacy.read_text(), tmp_path)
     assert status == 'legacy'
     assert json.loads(path.read_text()) == json.loads(legacy.read_text())
@@ -75,7 +76,7 @@ def test_local_path_and_http_url_read_utf8(tmp_path):
 
 def test_database_failure_rolls_back_new_artifact(tmp_path):
     (tmp_path/'profiles.sqlite3').mkdir()
-    legacy = Path(__file__).resolve().parents[1]/'src/flexsds/profiles/profile_sm75_t4.json'
+    legacy = Path(__file__).resolve().parents[1]/'tests/fixtures/profiles/legacy_vendor_t4.json'
     with pytest.raises(sqlite3.Error):
         import_profile(legacy.read_text(), tmp_path)
     assert not list(tmp_path.glob('*.json'))
@@ -93,7 +94,7 @@ def test_import_menu_paste_and_url_share_database(tmp_path, monkeypatch):
     from flexsds.cli import wizard, profile_paste
     from flexsds.core.hardware import HardwareInfo
     monkeypatch.setattr(cm, 'USER_PROFILES_DIR',tmp_path/'profiles')
-    legacy = Path(__file__).resolve().parents[1]/'src/flexsds/profiles/profile_sm75_t4.json'
+    legacy = Path(__file__).resolve().parents[1]/'tests/fixtures/profiles/legacy_vendor_t4.json'
     source = iter(['Import hardware profile','Paste JSON (Ctrl+X to save)',
                    'Import hardware profile','File path or URL'])
     def choose(q, choices, **kw):

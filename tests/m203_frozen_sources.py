@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN_COMMIT = "529e7f5e3deb569638473d0a63cd48d7e9e47c4b"  # diagnostic(m2-03): add position177 k0 control
+# Read from FROZEN_COMMIT in the git history; the launch script itself is kept on the develop branch.
 FROZEN_PATHS = ("src/server/adaptive_scheduler.py", "src/server/budget_planner.py", "src/proposer/controller.py",
                 "src/proposer/adapter.py", "scripts/launch_lane3_adaptive.sh")
 

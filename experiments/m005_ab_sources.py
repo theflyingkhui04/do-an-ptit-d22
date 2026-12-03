@@ -48,6 +48,7 @@ PROJECT_FILES = ('experiments/m005_ab.py', 'experiments/m005_ab_sources.py', OBS
                  'experiments/lossless_verifier.py', 'experiments/workload_adapter.py',
                  'src/server/t4_rowwise_attention.py', 'src/server/budget_planner.py',
                  'src/proposer/controller.py', 'src/proposer/adapter.py',
+                 # lane launch scripts of the diagnostic, kept on the develop branch
                  'scripts/launch_lane1_vanilla.sh', 'scripts/launch_lane3_adaptive.sh', 'scripts/switch_lane.sh')
 
 

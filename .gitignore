@@ -82,8 +82,13 @@ Thumbs.db
 # Browser-automation screenshots and Superpowers plugin scratch space
 .playwright-mcp/
 .superpowers/
+# Written by `flexsds serve` into the folder it runs in
+serving_config.json
 # Pipeline databases written by experiment runs (rebuildable, may hold invoice data)
 experiments/runs/**/*.sqlite
+# Local leftovers of campaigns that only exist on develop (raw files still on the measuring machine)
+# vLLM sources collected locally for the M4-02-04 lineage design; tests read tests/fixtures/m4_02_04
+experiments/runs/m4_02_04/20261110-async-lineage-design/installed/
 # Paused Adaptive v1 fix measurements (branch fix/m2-02-lane3-scheduler-overhead, not part of the record)
 experiments/runs/m2_02_v1/
 # Raw per-step adaptive telemetry (tens of MB); the run folder keeps serving_steps.jsonl.gz + .sha256
@@ -92,7 +97,16 @@ experiments/runs/flexsds_bench/**/telemetry/serving_steps.jsonl
 experiments/runs/flexsds_bench/flexsds-fast-a10-2611b/servers/A10/W1_V3__adaptive/telemetry/serving_lineage.jsonl
 experiments/runs/flexsds_bench/flexsds-fast-a100-2711b/servers/A100/W1_V3__adaptive/telemetry/serving_lineage.jsonl
 experiments/runs/flexsds_bench/flexsds-fast-t4-2711c/servers/T4/W1_V3__adaptive/telemetry/serving_lineage.jsonl
+# 62–67 MB raw W1_V3 lineage of the 01/12 R6 confirmation campaigns; committed as .gz + .sha256
+experiments/runs/flexsds_bench/flexsds-fast-a10-0112/servers/A10/W1_V3__adaptive/telemetry/serving_lineage.jsonl
+experiments/runs/flexsds_bench/flexsds-fast-a100-0112/servers/A100/W1_V3__adaptive/telemetry/serving_lineage.jsonl
 # Campaigns stopped before measuring any cell (27/11): plan and call id only
 experiments/runs/flexsds_bench/flexsds-fast-a100-2711/
 experiments/runs/flexsds_bench/flexsds-fast-t4-2711/
 experiments/runs/flexsds_bench/flexsds-fast-t4-2711b/
+# Campaigns kept only locally, not part of the record (29/11-01/12): A100 PCIe, preempted T4, R6 v2 smoke
+experiments/runs/flexsds_bench/flexsds-fast-a100-2911/
+experiments/runs/flexsds_bench/flexsds-fast-t4-0112/
+experiments/runs/flexsds_bench/flexsds-fast-t4-0112b/
+experiments/runs/flexsds_bench/flexsds-fast-t4-0112-w1c1/
+experiments/runs/flexsds_bench/flexsds-smoke-a10-r6v2/

@@ -5,18 +5,22 @@ import json
 from pathlib import Path
 
 import pytest
+from tests._runtime_profiles import a10_runtime_profile
 
 from src.proposer.adapter import AdaptiveProposerAdapter
 from src.proposer.controller import AdaptiveDraftController, EmpiricalCostProfile
 from src.server.budget_planner import AdaptiveBudgetPlanner
 
+
+@pytest.fixture(autouse=True)
+def _full_step_telemetry(monkeypatch):
+    """These tests read the per-request step records, i.e. ADAPTIVE_STEP_TELEMETRY_MODE=full."""
+    monkeypatch.setattr("src.server.budget_planner.DEFAULT_STEP_TELEMETRY_MODE", "full")
+
+
 A10G_PROFILE_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "src"
-    / "flexsds"
-    / "profiles"
-    / "profile_sm_86_remote_a10g_fcda5486b12d.json"
-)
+    Path(__file__).resolve().parent / "fixtures" / "profiles" / "a10_component_calibration.json"
+)  # A10 component calibration (a copy of the campaign evidence kept on develop; no longer packaged)
 
 
 def _profile():
@@ -214,7 +218,7 @@ def test_invalid_selection_mode_is_rejected():
 
 
 def test_from_env_reads_and_validates_the_mode(monkeypatch):
-    base = {"FLEXSDS_PROFILE_PATH": str(A10G_PROFILE_PATH)}
+    base = {"FLEXSDS_PROFILE_PATH": str(a10_runtime_profile())}
     assert AdaptiveBudgetPlanner.from_env(base).k_selection == "max_k"
     assert AdaptiveBudgetPlanner.from_env({**base, "ADAPTIVE_K_SELECTION": "batch"}).k_selection == "batch"
     with pytest.raises(ValueError):
@@ -228,7 +232,7 @@ def _serving_cfg(**extra):
         "target_revision": "b25037543e9394b818fdfca67ab2a00ecc7dd641",
         "draft_revision": "d9016c3860f42cc3f33a87fa5d346fee768f6290",
         "draft_method": "eagle3",
-        "profile_path": str(A10G_PROFILE_PATH),
+        "profile_path": str(a10_runtime_profile()),
         "enable_adaptive": True,
         "max_num_seqs": 32,
         **extra,

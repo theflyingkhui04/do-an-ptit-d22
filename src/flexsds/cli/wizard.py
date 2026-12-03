@@ -209,7 +209,6 @@ CHOICE_HELP = {
     "Development": "Temporary Modal service; keep this terminal open to keep it running.",
     "Production": "Persistent Modal deployment; continues after the CLI exits.",
     "Calibrate": "Measure model costs on the selected GPU and save a real profile.",
-    "Switch to static": "Serve with a fixed draft budget, without adaptive profile decisions.",
     "Abort setup": "Cancel setup without launching a server.",
 }
 
@@ -377,6 +376,13 @@ def prompt_measurement_mode():
     return "fast" if choice == "Fast measure" else "full"
 
 
+def _profile_mode(meta):
+    """Where a profile's costs come from: serving telemetry, or the calibration mode (fast/full) of component data."""
+    if meta.get("schema") == "flexsds-step-v1" and meta.get("measurement_status") == "measured":
+        return "telemetry"
+    return str(meta.get("measurement_mode") or "unknown")
+
+
 def run_profile_wizard(hw_info):
     from flexsds.core.cost_model import PROFILES_DIR, USER_PROFILES_DIR
     import textwrap
@@ -389,11 +395,14 @@ def run_profile_wizard(hw_info):
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 meta, models = data.get("metadata", {}), data.get("models", {})
-                measured = meta.get("schema") == "flexsds-component-v2"
+                measured = meta.get("schema") == "flexsds-step-v1"
                 has_legacy |= not measured
+                status = (meta.get("measurement_status", "measured") if measured
+                          else "component (run profile import)" if meta.get("schema") == "flexsds-component-v2"
+                          else "legacy")
                 rows.append([origin, str(meta.get("device", "unknown")),
-                             "measured" if measured else "legacy",
-                             str(meta.get("measurement_mode", "full" if measured else "unknown")),
+                             status,
+                             _profile_mode(meta),
                              path.name, str(models.get("target", "?")), str(models.get("draft", "?"))])
             except (OSError, ValueError):
                 rows.append([origin, "?", "unreadable", "?", path.name, "?", "?"])
@@ -591,7 +600,8 @@ def run_interactive_wizard(hw_info: HardwareInfo) -> Dict[str, Any]:
         print(preflight.report.summary())
         report = preflight.report
 
-        # Compatibility Report Box (dynamically auto-resizes)
+        # Compatibility Report Box (dynamically auto-resizes): memory, method and vocabulary only. A refused
+        # pair is explained by require_safe below, an estimate over the budget by the prompt after it.
         status_color = "\033[32m" if not report.oom_risk else "\033[33m"
         status_text = ("OK" if not report.oom_risk else "OOM RISK") if report.total_vram_needed_mb else "Not evaluated"
         vram_detail = f"(~{report.total_vram_needed_mb/1024:.1f} GiB / {report.free_vram_mb/1024:.1f} GiB budget)"
@@ -604,26 +614,13 @@ def run_interactive_wizard(hw_info: HardwareInfo) -> Dict[str, Any]:
             ("KV capacity", f"{report.kv_cache_min_mb/1024:.2f} GiB", "\033[36m"),
             ("Runtime reserve", f"{report.runtime_overhead_mb/1024:.2f} GiB (estimated)", "\033[36m"),
             ("Speculation", report.method_label, "\033[36m"),
-            ("Architecture", report.method_family, "\033[36m"),
-            ("Runtime policy", report.runtime_policy, "\033[36m"),
-            ("Method support", "Supported" if report.method_supported else "Not supported yet / unverified", "\033[36m"),
             ("Vocabulary", vocab_text, "\033[32m"),
         ]
         if not report.total_vram_needed_mb:
             box_items = [("Speculation", report.method_label, "\033[33m"),
-                         ("Architecture", report.method_family, "\033[33m"),
-                         ("Method support", "Supported" if report.method_supported else "Not supported yet / unverified", "\033[33m"),
                          ("Vocabulary", report.vocabulary_status, "\033[33m"),
                          ("VRAM Status", "Not evaluated", "\033[33m")]
         import textwrap
-        for warn in report.warnings:
-            for i, line in enumerate(textwrap.wrap(warn, width=64)):
-                box_items.append(("Warning" if i == 0 else "", line, "\033[33m"))
-
-        for suggestion in report.recommendations:
-            for i, line in enumerate(textwrap.wrap(suggestion, width=64)):
-                box_items.append(("Suggestion" if i == 0 else "", line, "\033[36m"))
-        box_items.append(("Detection", report.detection_evidence, "\033[36m"))
         value_width = max(24, min(64, shutil.get_terminal_size((100, 24)).columns - 23))
         wrapped_items = []
         for label, value, color in box_items:
@@ -700,53 +697,47 @@ def run_interactive_wizard(hw_info: HardwareInfo) -> Dict[str, Any]:
     else:
         serving_hw = hw_info
 
-    profile_name = None
     if not enable_adaptive:
         print("\033[32m✔ HardwareAdaptive engine: Disabled (Static speculation mode)\033[0m")
-    else:
-        cost_model, profile_name = load_profile_for_hardware(serving_hw, strict=True, target_model=target_model, draft_model=draft_model)
-        if cost_model is None or not profile_name or profile_name == "conservative_analytical_fallback":
-            print(
-                f"\n\033[1;31m✖ [Hardware Profile Error] No measured latency profile found for GPU "
-                f"'{target_gpu or serving_hw.device_name}' ({serving_hw.sm_architecture}).\033[0m"
-            )
-            print("  HardwareAdaptive requires an empirical calibration profile to dynamically optimize speculative step size k.")
+    # Every endpoint (adaptive or static) needs a calibrated GPU: no measured profile, no endpoint.
+    cost_model, profile_name = load_profile_for_hardware(serving_hw, strict=True, target_model=target_model, draft_model=draft_model)
+    if cost_model is None or not profile_name:
+        print(
+            f"\n\033[1;31m✖ [Hardware Profile Error] No measured latency profile found for GPU "
+            f"'{target_gpu or serving_hw.device_name}' ({serving_hw.sm_architecture}).\033[0m"
+        )
+        print("  Every FlexSDS endpoint (adaptive or static) needs an empirical calibration profile of this GPU.")
 
-            missing_action = prompt_choice(
-                "Hardware profile is missing. What would you like to do?",
-                [
-                    "Calibrate GPU profile now (run micro-benchmark)",
-                    "Switch to static speculation (serve without HardwareAdaptive)",
-                    "Abort setup",
-                ],
-                default_idx=0,
-            )
+        missing_action = prompt_choice(
+            "Hardware profile is missing. What would you like to do?",
+            [
+                "Calibrate GPU profile now (run micro-benchmark)",
+                "Abort setup",
+            ],
+            default_idx=0,
+        )
 
-            if "Calibrate" in missing_action:
-                print(f"\nCalibrating hardware cost profile for {serving_hw.device_name} ({serving_hw.sm_architecture})...")
-                try:
-                    cost_model, saved_path = run_hardware_micro_benchmark(
-                        serving_hw, target_model=target_model, draft_model=draft_model, backend=backend,
-                        measurement_mode=prompt_measurement_mode(),
-                    )
-                except KeyboardInterrupt:
-                    print("Calibration cancelled; no server launched.")
-                    return {"action": "abort", "exit_code": 130}
-                except (RuntimeError, ValueError, OSError) as exc:
-                    print(f"Calibration failed; no serving launched: {exc}")
-                    return {"action": "abort", "exit_code": 1}
-                print(f"\033[1;32m✔ Calibrated & saved new hardware profile: {saved_path}\033[0m")
-                cost_model, profile_name = load_profile_for_hardware(serving_hw, strict=True, target_model=target_model, draft_model=draft_model)
-                print(f"\033[32m✔ Linked hardware profile: {profile_name}\033[0m")
-            elif "Switch to static" in missing_action:
-                enable_adaptive = False
-                profile_name = None
-                print("\033[32m✔ Switched to static speculation mode (HardwareAdaptive disabled)\033[0m")
-            else:
-                print("\n\033[1;31m✖ Serving setup aborted: Cannot enable HardwareAdaptive without a calibrated profile.\033[0m")
+        if "Calibrate" in missing_action:
+            print(f"\nCalibrating hardware cost profile for {serving_hw.device_name} ({serving_hw.sm_architecture})...")
+            try:
+                cost_model, saved_path = run_hardware_micro_benchmark(
+                    serving_hw, target_model=target_model, draft_model=draft_model, backend=backend,
+                    measurement_mode=prompt_measurement_mode(),
+                )
+            except KeyboardInterrupt:
+                print("Calibration cancelled; no server launched.")
+                return {"action": "abort", "exit_code": 130}
+            except (RuntimeError, ValueError, OSError) as exc:
+                print(f"Calibration failed; no serving launched: {exc}")
                 return {"action": "abort", "exit_code": 1}
-        else:
+            print(f"\033[1;32m✔ Calibrated & saved new hardware profile: {saved_path}\033[0m")
+            cost_model, profile_name = load_profile_for_hardware(serving_hw, strict=True, target_model=target_model, draft_model=draft_model)
             print(f"\033[32m✔ Linked hardware profile: {profile_name}\033[0m")
+        else:
+            print("\n\033[1;31m✖ Serving setup aborted: FlexSDS cannot serve this GPU without a calibrated profile.\033[0m")
+            return {"action": "abort", "exit_code": 1}
+    else:
+        print(f"\033[32m✔ Linked hardware profile: {profile_name}\033[0m")
 
     # Save serving configuration
     config: Dict[str, Any] = {
@@ -764,7 +755,8 @@ def run_interactive_wizard(hw_info: HardwareInfo) -> Dict[str, Any]:
         "max_num_seqs": max_num_seqs, "max_model_len": max_model_len,
         "allow_oom_risk": allow_oom_risk,
         "profile_applied": profile_name,
-        "profile_path": str(resolve_profile_path(profile_name)) if profile_name else None,
+        # static serving is gated on the calibrated profile but does not load it at runtime (as `flexsds serve`)
+        "profile_path": str(resolve_profile_path(profile_name)) if (profile_name and enable_adaptive) else None,
         "target_gpu": target_gpu,
         "colab_tunnel_url": colab_tunnel_url,
         "modal_deploy": modal_deploy,

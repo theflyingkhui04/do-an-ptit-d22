@@ -4,7 +4,6 @@ L2 only: the stub mirrors the v0.30.0 source contract, not an installed
 engine smoke or GPU verification. See the M4-02-04 worklog for source links.
 """
 import importlib
-import os
 import ast
 import __future__
 import json
@@ -19,7 +18,16 @@ import pytest
 from src.server.lineage import _engine_startup
 
 
-PINNED_SCHEDULER = (Path(__file__).resolve().parents[1] / "experiments/runs/m2_03"
+@pytest.fixture(autouse=True)
+def _full_step_telemetry(monkeypatch):
+    """These tests read the per-request step records, i.e. ADAPTIVE_STEP_TELEMETRY_MODE=full."""
+    monkeypatch.setattr("src.server.budget_planner.DEFAULT_STEP_TELEMETRY_MODE", "full")
+
+
+
+# Unmodified vLLM 0.30.0 sources pinned by the M2-03 and M4-02-04 evidence (kept on develop); tests use copies.
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+PINNED_SCHEDULER = (FIXTURES / "m2_03"
     / "boundary279_20261018T132244Z_15f4dae9/vllm-originals/v1/core/sched/scheduler.py")
 
 
@@ -216,7 +224,27 @@ def make_request(req_id, prefill=False):
     return SimpleNamespace(request_id=req_id, is_prefill_chunk=prefill, spec_token_ids=[])
 
 
+def calibrate_planner(monkeypatch):
+    """Serving hands the planner a measured step-cost table (FLEXSDS_PROFILE_PATH) and controllers refuse to
+    decide K without one. These glue tests get THRESHOLD_TABLE instead, under which the cost rule picks the K
+    their expectations were written for (K3 at alpha 0.85, K2 at 0.7, K4 at 0.95, K0 at 0.4), and keep the
+    legacy_ratio alpha estimator their feedback arithmetic is written in (a table would otherwise select the
+    geometric MLE, which test_r6_geometric_mle_and_telemetry_io covers)."""
+    from src.server import budget_planner
+    from tests._cost_tables import threshold_profile
+
+    class CalibratedAdapter(budget_planner.AdaptiveProposerAdapter):
+        def __init__(self, controller_kwargs=None, **kwargs):
+            controller_kwargs = dict(controller_kwargs or {})
+            controller_kwargs.setdefault("cost_profile", threshold_profile())
+            controller_kwargs.setdefault("alpha_estimator", "legacy_ratio")
+            super().__init__(controller_kwargs=controller_kwargs, **kwargs)
+
+    monkeypatch.setattr(budget_planner, "AdaptiveProposerAdapter", CalibratedAdapter)
+
+
 def build(scheduler_module, monkeypatch, tmp_path, *, vllm_config=None, **env):
+    calibrate_planner(monkeypatch)
     monkeypatch.setenv("ADAPTIVE_CONTROLLER_KWARGS", json.dumps({"initial_alpha": 0.85}))
     monkeypatch.setenv("ADAPTIVE_TELEMETRY_PATH", str(tmp_path / "lane3.jsonl"))
     monkeypatch.setenv("ADAPTIVE_ENABLE_VRAM_GUARD", "0")
@@ -862,15 +890,9 @@ def test_duplicate_feedback_and_retirement_exception_cleanup(scheduler_module, m
 
 
 def installed_capture():
-    external = os.environ.get('M4_VLLM_SOURCE_ROOT')
-    if external:
-        from experiments.m4_pinned_contract import verify
-        root = Path(external)
-        verify(root)
-        return root / 'vllm'
-    path = PINNED_SCHEDULER.parents[6] / "m4_02_04/20261110-async-lineage-design/installed/vllm"
+    path = FIXTURES / "m4_02_04/20261110-async-lineage-design/installed/vllm"
     if not path.is_dir():
-        pytest.skip("optional pinned installed-source cache unavailable; not a runtime test")
+        pytest.skip("pinned installed-source fixture unavailable; not a runtime test")
     return path
 
 
@@ -1048,7 +1070,7 @@ def test_source_gate_against_captured_installed_bytes(scheduler_module, monkeypa
     # Use the production verifier, without importing an installed engine.
     capture = installed_capture()
     import hashlib
-    manifest = json.loads((PINNED_SCHEDULER.parents[7] / "scalar_vllm_source_manifest.json").read_text())
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "experiments" / "scalar_vllm_source_manifest.json").read_text())
     for record in manifest["files"]:
         assert hashlib.sha256((capture.parent / record["path"]).read_bytes()).hexdigest() == record["sha256"]
 

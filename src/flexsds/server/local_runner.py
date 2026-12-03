@@ -285,21 +285,22 @@ class LocalServingRunner:
             env["PYTHONPATH"] = f"{project_root}{os.pathsep}{existing_pythonpath}" if existing_pythonpath else project_root
         # Never inherit a different profile/controller from the launcher's shell.
         if enable_adaptive:
-            from flexsds.core.cost_model import validate_measured_profile
+            from flexsds.core.cost_model import validate_profile
             path = Path(serving_cfg.get("profile_path") or "")
             if not path.is_file():
                 raise ValueError("Adaptive requires a measured profile artifact")
             data = json.loads(path.read_text())
-            validate_measured_profile(data, target_model=serving_cfg.get("target_model"),
-                                      draft_model=serving_cfg.get("draft_model"))
+            validate_profile(data, target_model=serving_cfg.get("target_model"),
+                             draft_model=serving_cfg.get("draft_model"))
             if data.get('draft_method') != serving_cfg.get('draft_method', 'eagle3'):
                 raise ValueError('Profile draft method mismatch')
             from flexsds.core.calibration import profile_batch_coverage
+            from flexsds.core.step_profile import calibrated_batches
             max_seqs = int(serving_cfg.get('max_num_seqs', 32))
-            top = profile_batch_coverage(data['grid']['batches'], max_seqs)
+            top = profile_batch_coverage(calibrated_batches(data), max_seqs)
             if top is not None:
-                print(f"Profile measured up to B={top}; batches above use the B={top} costs "
-                      f"(max_num_seqs={max_seqs}).")
+                print(f"Profile measured up to B={top}; larger batches use costs extrapolated from it "
+                      f"(marked estimated in the profile; max_num_seqs={max_seqs}).")
             env["FLEXSDS_PROFILE_PATH"] = str(path.resolve())
             env["ADAPTIVE_STRICT"] = "1"
             env["VLLM_USE_V2_MODEL_RUNNER"] = "0"
@@ -310,8 +311,12 @@ class LocalServingRunner:
                 "ADAPTIVE_STEP_TELEMETRY_PATH",
                 "ADAPTIVE_STEP_TELEMETRY_FLUSH_EVERY",
                 "ADAPTIVE_K_SELECTION",
+                "ADAPTIVE_K_SWITCH_MARGIN",
+                "ADAPTIVE_STEP_TELEMETRY_MODE",
                 "ADAPTIVE_STARTUP_TELEMETRY_PATH",
                 "ADAPTIVE_CONTROLLER_KWARGS",
+                "ADAPTIVE_LINEAGE_STEP_EVENTS",
+                "ADAPTIVE_COST_CORRECTION",
             ):
                 env.pop(leaked, None)
             if match_adaptive_runtime:

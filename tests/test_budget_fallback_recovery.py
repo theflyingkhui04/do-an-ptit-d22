@@ -12,13 +12,17 @@ import pytest
 from src.proposer.adapter import AdaptiveProposerAdapter
 from src.proposer.controller import BudgetController, CostProfile
 
+# Measured-style step costs (ms) under which drafting does not pay at alpha 0.60 (every speedup <= 1.05)
+# and pays again once alpha recovers to ~0.8; controllers never decide without such a matrix.
+FALLBACK_COSTS = {(0, 1): 20.0, (1, 1): 32.0, (2, 1): 40.0, (3, 1): 44.0, (4, 1): 48.0}
+
 
 def test_low_alpha_fallback_remains_stuck_without_feedback():
     """A request cannot leave fallback without a new alpha observation."""
-    controller = BudgetController(
-        initial_alpha=0.60,
+    controller = BudgetController(        initial_alpha=0.60,
         ema_beta=0.8,
         fallback_threshold=0.65,
+        cost_profile=CostProfile(matrix=FALLBACK_COSTS),
     )
 
     decisions = [controller.select_budget() for _ in range(20)]
@@ -33,10 +37,10 @@ def test_low_alpha_fallback_remains_stuck_without_feedback():
 
 def test_zero_draft_update_does_not_restore_alpha():
     """update(0, 0) reuses the current EMA, so it cannot cause recovery."""
-    controller = BudgetController(
-        initial_alpha=0.60,
+    controller = BudgetController(        initial_alpha=0.60,
         ema_beta=0.8,
         fallback_threshold=0.65,
+        cost_profile=CostProfile(matrix=FALLBACK_COSTS),
     )
 
     for _ in range(20):
@@ -51,6 +55,7 @@ def test_adapter_does_not_generate_drafts_during_fallback():
     """The adapter skips its draft generator while the controller selects k=0."""
     adapter = AdaptiveProposerAdapter(
         controller_kwargs={
+            "cost_profile": CostProfile(matrix=FALLBACK_COSTS),
             "initial_alpha": 0.60,
             "fallback_threshold": 0.65,
             "probe_interval": 0,
@@ -91,6 +96,7 @@ def test_adapter_periodic_probing_triggers_and_recovers():
     """Periodic probing attempts k=2 every probe_interval steps and recovers when alpha rises."""
     adapter = AdaptiveProposerAdapter(
         controller_kwargs={
+            "cost_profile": CostProfile(matrix=FALLBACK_COSTS),
             "initial_alpha": 0.60,
             "fallback_threshold": 0.65,
             "probe_interval": 5,
@@ -131,10 +137,10 @@ def test_adapter_periodic_probing_triggers_and_recovers():
 
 def test_real_verification_feedback_can_raise_alpha():
     """Demonstrate EMA math; this is NOT periodic probing."""
-    controller = BudgetController(
-        initial_alpha=0.60,
+    controller = BudgetController(        initial_alpha=0.60,
         ema_beta=0.8,
         fallback_threshold=0.65,
+        cost_profile=CostProfile(matrix=FALLBACK_COSTS),
     )
 
     assert controller.select_budget().k == 0
@@ -151,11 +157,11 @@ def test_real_verification_feedback_can_raise_alpha():
 
 def test_alpha_recovery_does_not_override_vram_guard():
     """Even with recovered EMA, memory safety still forces k=0."""
-    controller = BudgetController(
-        initial_alpha=0.60,
+    controller = BudgetController(        initial_alpha=0.60,
         ema_beta=0.8,
         fallback_threshold=0.65,
         min_free_vram_mb=1500.0,
+        cost_profile=CostProfile(matrix=FALLBACK_COSTS),
     )
 
     controller.update(num_accepted=2, num_drafted=2)

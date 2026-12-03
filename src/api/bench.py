@@ -2,6 +2,7 @@
 
 * ``speed``: requests of a frozen workload package (W1 = w1_v3, W2 = w2_v2, W3 = w3_v2) are sent to every chosen
   endpoint at once, at each load (number of simultaneous users). Per request: TTFT, TPOT, latency, tokens.
+  A load gets at least as many requests as users; warm-up requests are sent once per endpoint and not counted.
   Speed-up follows the campaign definition: baseline TPOT p50 / endpoint TPOT p50 at the same load.
 * ``chain``: one devset image through OCR, then on each endpoint Node 1 → Node 2 (Q1–Q6) → Node 3, with the time
   of each node and whether the outputs equal the baseline's.
@@ -182,9 +183,12 @@ class BenchService:
     def _speed(self, run_id: str, config: dict[str, Any]) -> tuple[dict, dict]:
         ids = list(config["endpoint_ids"])
         connections = [self.registry.get(i, with_key=True) for i in ids]
-        requests = load_requests(config["workload"], config["requests"], self.repo_root)
         loads = sorted(set(config["loads"]))
-        total = len(ids) * len(loads) * config["repeats"] * len(requests)
+        # fewer requests than users would never reach the load
+        counts = {load: max(config["requests"], load) for load in loads}
+        warmup = int(config.get("warmup") or 0)
+        requests = load_requests(config["workload"], max(warmup, *counts.values()), self.repo_root)
+        total = len(ids) * config["repeats"] * sum(counts.values())
         progress = {"done": 0, "total": total}
         samples: dict[tuple[str, int], list[dict]] = {}
         walls: dict[tuple[str, int], float] = {}
@@ -199,13 +203,15 @@ class BenchService:
                 return result
 
             started = self._clock()
-            results = await asyncio.gather(*(guarded(r) for r in requests))
+            results = await asyncio.gather(*(guarded(r) for r in requests[:counts[load]]))
             return list(results), (self._clock() - started) * 1000
 
         async def main() -> None:
             async with self._async_client() as client:
                 # Measure warm servers only: a sleeping GPU answers 303/503 (or nothing) for minutes.
                 await asyncio.gather(*(self._wake(client, c) for c in connections))
+                await asyncio.gather(*(measure_one(client, c, request, self._clock)
+                                       for c in connections for request in requests[:warmup]))
                 for load in loads:
                     for _ in range(config["repeats"]):
                         outcomes = await asyncio.gather(*(one_endpoint(client, c, load) for c in connections))
@@ -222,7 +228,8 @@ class BenchService:
         baseline_id = self._baseline_in(ids)
         speedups(cells, baseline_id)
         result = {"kind": "speed", "live": True, "workload": config["workload"], "loads": loads,
-                  "requests": config["requests"], "repeats": config["repeats"], "baseline": baseline_id, "cells": cells}
+                  "requests": config["requests"], "repeats": config["repeats"], "warmup": warmup,
+                  "baseline": baseline_id, "cells": cells}
         return progress, result
 
     # ---------------------------------------------------------------- chain 1 -> 2 -> 3
