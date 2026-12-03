@@ -3,7 +3,7 @@
 import { ChevronRight, Gauge, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { LineChart, type Series } from "@/components/charts";
+import { LineChart } from "@/components/charts";
 import type { PageId } from "@/components/Console";
 import {
   Button,
@@ -26,7 +26,7 @@ import {
 import type { Api, BenchCell, BenchConfig, BenchRun, Endpoint, SpeedResult } from "@/lib/api";
 import { formatMs, formatNumber, formatSpeedup } from "@/lib/format";
 import { useI18n, type Dict, type Lang } from "@/lib/i18n";
-import { M3_05_SPEEDUP, OFFICIAL_LOADS } from "@/lib/official";
+import { OFFICIAL_GPUS, officialRun, type OfficialGpu } from "@/lib/official";
 
 type Workload = "W1" | "W2" | "W3";
 type PresetKey = "quick" | "full";
@@ -39,7 +39,8 @@ const REQUESTS = { requests: 8, repeats: 1, warmup: 3 };
 const FINAL = ["done", "failed", "interrupted"];
 // runs of the former single-invoice mode may still be saved
 const speedRuns = (runs: BenchRun[]) => runs.filter((r) => r.kind === "speed");
-const OFFICIAL_COLORS = ["var(--lane-1)", "var(--lane-2)", "var(--lane-3)"];
+// as a live run of a vanilla and an adaptive endpoint
+const OFFICIAL_COLORS = { vanilla: "var(--lane-1)", adaptive: "var(--lane-2)", static: "var(--lane-3)" };
 
 const METRIC_META: Record<MetricKey, { lower: boolean; read: (c: BenchCell) => number | null; format: (v: number, lang: Lang) => string }> = {
   tpot: { lower: true, read: (c) => c.tpot_ms_p50, format: (v, lang) => `${formatNumber(Math.round(v * 10) / 10, lang)} ms` },
@@ -219,45 +220,15 @@ function SpeedLive({ result, colors: known }: { result: SpeedResult; colors: Rec
 }
 
 function SpeedOfficial({ workload }: { workload: Workload }) {
-  const { lang, t } = useI18n();
-  const data = M3_05_SPEEDUP[workload];
-  const series: Series[] = Object.entries(data).map(([name, values], i) => ({ name, color: OFFICIAL_COLORS[i], values }));
+  const { t } = useI18n();
+  const [gpu, setGpu] = useState<OfficialGpu>("A10");
   return (
     <div className="grid gap-4">
-      <div className="overflow-x-auto rounded-xl border border-line px-3.5 py-3">
-        <LineChart
-          label={t.officialSpeedupTitle}
-          loads={OFFICIAL_LOADS}
-          series={series}
-          format={(v) => formatSpeedup(v, lang)}
-          reference={1}
-          referenceLabel={t.officialSpeedupRef}
-        />
-      </div>
-      <div className="overflow-x-auto rounded-xl border border-line">
-        <table className="w-full min-w-[560px] text-[13.5px]" aria-label={t.officialSpeedupTitle}>
-          <thead className="bg-sunken text-[12px] text-ink-3">
-            <tr>
-              <th className="px-3.5 py-2 text-left font-medium">{t.colDecodingMethod}</th>
-              {OFFICIAL_LOADS.map((l) => <th key={l} className="px-3.5 py-2 text-right font-medium">C={l}</th>)}
-            </tr>
-          </thead>
-          <tbody className="num">
-            <tr className="border-t border-line">
-              <td className="px-3.5 py-2"><span className="inline-flex items-center gap-2 font-bold"><Dot color="var(--lane-ref)" />vanilla</span></td>
-              {OFFICIAL_LOADS.map((l) => <td key={l} className="px-3.5 py-2 text-right font-semibold text-ink-3">1×</td>)}
-            </tr>
-            {series.map((s) => (
-              <tr key={s.name} className="border-t border-line">
-                <td className="px-3.5 py-2"><span className="inline-flex items-center gap-2 font-bold"><Dot color={s.color} />{s.name}</span></td>
-                {s.values.map((v, i) => (
-                  <td key={i} className={cx("px-3.5 py-2 text-right text-[15px] font-bold", v !== null && (v >= 1 ? "text-good" : "text-bad"))}>{v === null ? "—" : formatSpeedup(v, lang)}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="text-[13px] text-ink-3">GPU</span>
+        <Segmented label={t.officialGpuAria} value={gpu} onChange={setGpu} options={OFFICIAL_GPUS.map((g) => [g, g])} />
+      </span>
+      <SpeedLive result={officialRun(gpu, workload)} colors={OFFICIAL_COLORS} />
     </div>
   );
 }
@@ -380,7 +351,7 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
 
   const speedViews: [string, string][] = [
     ["live", shown && shown.run_id !== current?.run_id ? t.pastRunTab(when(shown.created_at)) : t.liveRunTab],
-    ["official", t.officialM305],
+    ["official", t.officialTab],
   ];
 
   return (

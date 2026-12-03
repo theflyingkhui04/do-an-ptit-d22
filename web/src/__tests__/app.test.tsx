@@ -767,7 +767,7 @@ describe("benchmark page", () => {
     expect(screen.getByRole("radio", { name: "Task 3" })).toBeInTheDocument();
     expect(screen.queryByText(/Node 1 \(W1\)/)).toBeNull();
     expect(screen.getByRole("radiogroup", { name: "Chế độ đo" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Trên lý thuyết" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Số đo chính thức" })).toBeInTheDocument();
     expect(screen.queryByText("Chuẩn thực nghiệm")).toBeNull();
     expect(screen.queryByText("Đo trực tiếp")).toBeNull();
 
@@ -815,13 +815,25 @@ describe("benchmark page", () => {
     expect(screen.queryByRole("radio", { name: "Trên lần đo này" })).toBeNull();
   });
 
-  it("keeps the campaign numbers one click away when nothing was measured", async () => {
+  it("shows the official numbers of each GPU like a live run, one click away when nothing was measured", async () => {
     open("result", fakeApi());
     const user = userEvent.setup();
     expect(await screen.findByText("Chưa đo")).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Trên lý thuyết" }));
+    expect(screen.queryByText("Trên lý thuyết")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Số đo chính thức" }));
     expect(screen.queryByText("Chưa đo")).toBeNull();
-    expect(screen.getByRole("table", { name: /Hệ số tăng tốc/ })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "A10" })).toHaveAttribute("aria-checked", "true");
+    const light = screen.getByRole("group", { name: "Concurrency 1" });
+    expect(light).toHaveTextContent(/vanilla16,3 ms.*static9,3 msNhanh hơn 1,75×.*adaptive9,7 msNhanh hơn 1,68×/);
+    expect([...light.querySelectorAll("i")].map((dot) => dot.style.background)).toEqual(["var(--lane-1)", "var(--lane-3)", "var(--lane-2)"]);
+    expect(screen.getByRole("group", { name: "Concurrency 32" })).toHaveTextContent("Chậm hơn 1,15×");
+
+    // the chosen metric stays when the GPU or the task changes
+    await user.click(screen.getByRole("tab", { name: "Thông lượng (tok/s)" }));
+    await user.click(screen.getByRole("radio", { name: "T4" }));
+    expect(screen.getByRole("group", { name: "Concurrency 1" })).toHaveTextContent("32 tok/s");
+    await user.click(screen.getByRole("radio", { name: "Task 3" }));
+    expect(screen.getByRole("group", { name: "Concurrency 32" })).toHaveTextContent("489 tok/s");
   });
 
   it("measures the same concurrency levels as the CLI: 1, 8, 32 in quick mode and all six in full mode", async () => {
