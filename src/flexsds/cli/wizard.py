@@ -398,7 +398,7 @@ def run_profile_wizard(hw_info):
                 measured = meta.get("schema") == "flexsds-step-v1"
                 has_legacy |= not measured
                 status = (meta.get("measurement_status", "measured") if measured
-                          else "component (run profile import)" if meta.get("schema") == "flexsds-component-v2"
+                          else "component (Import hardware profile)" if meta.get("schema") == "flexsds-component-v2"
                           else "legacy")
                 rows.append([origin, str(meta.get("device", "unknown")),
                              status,

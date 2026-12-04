@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Callable
@@ -274,6 +277,32 @@ class SharedValidationTests(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn("semantic:", message)
         self.assertIn("pydantic:", message)
+
+
+class ValidateInvoiceSchemaScriptTest(unittest.TestCase):
+    def run_script(self, json_file: Path) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "scripts/validate_invoice_schema.py", str(json_file)],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+
+    def test_accepts_the_example(self) -> None:
+        result = self.run_script(EXAMPLE_PATH)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("OK", result.stdout)
+
+    def test_reports_a_semantic_error(self) -> None:
+        payload = load_example()
+        payload["invoice"]["issued_date"] = "2020-02-30"
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.json"
+            bad.write_text(json.dumps(payload), encoding="utf-8")
+            result = self.run_script(bad)
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("FAIL", result.stdout)
+        self.assertIn("issued_date", result.stdout)
 
 
 if __name__ == "__main__":

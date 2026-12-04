@@ -333,11 +333,14 @@ def test_profile_table_mode_names_where_the_costs_come_from(monkeypatch, capsys,
 
     wizard.run_profile_wizard(HardwareInfo('CPU', 'cpu', 0, 0, '', False))
 
-    modes = {}
+    modes, statuses = {}, {}
     for line in capsys.readouterr().out.splitlines():
         cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
         if line.startswith('| ') and len(cells) == 7 and cells[4].startswith('profile_'):
             modes[cells[4]] = cells[3]
+            statuses[cells[4]] = cells[2]
+    # A component file names the menu entry that converts it; the CLI has no `profile import` command.
+    assert statuses['profile_comp_full.json'] == 'component (Import hardware profile)'
     assert modes == {
         'profile_step_measured.json': 'telemetry',
         'profile_step_boot_full.json': 'full',
