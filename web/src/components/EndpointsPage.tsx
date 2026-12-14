@@ -4,7 +4,7 @@ import { Pencil, Plus, RefreshCw, Server, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import EndpointEditDrawer from "@/components/EndpointEditDrawer";
-import { Button, ConfirmDialog, CopyButton, Dot, EmptyState, Notice, PageHead, Pill, baseModel, cx, endpointColors, secondsSince, useNow } from "@/components/ui";
+import { Button, ConfirmDialog, CopyButton, Dot, EmptyState, H2, Notice, PANEL, PageHead, Pill, baseModel, cx, endpointColors, secondsSince, useNow } from "@/components/ui";
 import type { Api, Endpoint } from "@/lib/api";
 import { agoText, isHardwareAdaptive, shortModelName, shortReason, shortUrl } from "@/lib/endpoints";
 import { useI18n } from "@/lib/i18n";
@@ -48,18 +48,18 @@ function Onboarding({ onAdd }: { onAdd: () => void }) {
       action={<Button icon={Plus} onClick={onAdd}>{t.addFirstEndpoint}</Button>}
     >
       <p>{t.emptyEndpointsBody}</p>
-      <ol className="mt-4 grid gap-3 sm:grid-cols-3">
+      <ol className="mt-5 grid gap-x-8 gap-y-4 sm:grid-cols-3">
         {steps.map((s, i) => (
-          <li key={s.title} className="grid content-start gap-1 rounded-xl bg-sunken p-3.5">
-            <span className="grid size-6 place-items-center rounded-md bg-ink text-xs font-bold text-surface">{i + 1}</span>
-            <b className="text-ink">{s.title}</b>
-            <span className="text-[13.5px]">{s.body}</span>
+          <li key={s.title} className="grid grid-cols-[auto_minmax(0,1fr)] content-start gap-x-3 gap-y-0.5">
+            <span className="row-span-2 grid size-7 place-items-center rounded-full bg-brand-fill text-[14px] font-semibold text-brand-ink">{i + 1}</span>
+            <b className="text-[15px] text-ink">{s.title}</b>
+            <span className="text-[14px]">{s.body}</span>
           </li>
         ))}
       </ol>
-      <pre data-testid="serve-sample" className="mt-4 whitespace-pre-wrap break-words rounded-lg bg-rail px-4 py-3 font-mono text-[13px] leading-relaxed text-rail-ink">
-        <span className="text-[#7d8a97]">$ </span>{SERVE_SAMPLE}{"\n"}
-        <span className="text-[#7d8a97]">{SERVE_SAMPLE_HEADER}{"\n"}- API: </span><span className="text-white">{SERVE_SAMPLE_API}</span>
+      <pre data-testid="serve-sample" className="mt-5 whitespace-pre-wrap break-words rounded-[10px] bg-sunken px-4 py-3.5 font-mono text-[13.5px] leading-relaxed text-ink">
+        <span className="text-ink-3">$ </span>{SERVE_SAMPLE}{"\n"}
+        <span className="text-ink-3">{SERVE_SAMPLE_HEADER}{"\n"}- API: </span><b className="font-semibold text-brand">{SERVE_SAMPLE_API}</b>
       </pre>
     </EmptyState>
   );
@@ -102,10 +102,10 @@ function StatusCell({ endpoint: e, checkingFor, waking, outcome, now }: {
         {(status === "down" || fresh?.gaveUp) && <Pill tone="bad">{t.statusOffline}</Pill>}
       </span>
       {fresh?.gaveUp && (
-        <span className="text-[12.5px] text-bad">{t.wakingTimeout(WAKE_LIMIT_MS / 60_000)}</span>
+        <span className="text-[13.5px] text-bad">{t.wakingTimeout(WAKE_LIMIT_MS / 60_000)}</span>
       )}
-      <span className="num text-[12px] text-ink-3">{agoText(checkedAt, now, lang)}</span>
-      {failedCall && <span className="animate-fade-in text-[12.5px] text-bad">{failedCall}</span>}
+      <span className="num text-[13.5px] text-ink-2">{agoText(checkedAt, now, lang)}</span>
+      {failedCall && <span className="animate-fade-in text-[13.5px] text-bad">{failedCall}</span>}
     </>
   );
 }
@@ -207,25 +207,24 @@ export default function EndpointsPage({ api, endpoints, onChange, onAdd, onCheck
 
   return (
     <>
-      <PageHead
-        title={t.pageEndpoints}
-        actions={endpoints.length > 0 && (
-          <Button
-            variant="ghost"
-            icon={RefreshCw}
-            loading={running > 0}
-            disabled={running > 0}
-            onClick={() => void check(endpoints.map((e) => e.endpoint_id))}
-          >
-            {running > 0 ? t.checkingCount(running) : t.checkAll}
-          </Button>
-        )}
-      />
+      <PageHead title={t.pageEndpoints} />
 
       {endpoints.length === 0 ? (
         <Onboarding onAdd={onAdd} />
       ) : (
-        <section aria-label={t.endpointsList} className="overflow-hidden rounded-xl border border-line bg-surface">
+        <section aria-label={t.endpointsList} className={cx(PANEL, "overflow-hidden")}>
+          <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-5 pb-3 pt-4 max-sm:px-4">
+            <h2 className={H2}>{t.endpointsList}</h2>
+            <Button
+              variant="ghost"
+              icon={RefreshCw}
+              loading={running > 0}
+              disabled={running > 0}
+              onClick={() => void check(endpoints.map((e) => e.endpoint_id))}
+            >
+              {running > 0 ? t.checkingCount(running) : t.checkAll}
+            </Button>
+          </header>
           {endpoints.map((e) => {
             const busy = checking[e.endpoint_id] !== undefined;
             const targetName = baseModel(e);
@@ -236,9 +235,8 @@ export default function EndpointsPage({ api, endpoints, onChange, onAdd, onCheck
                 key={e.endpoint_id}
                 aria-label={e.name}
                 className={cx(
-                  "grid gap-x-5 gap-y-3 border-line px-[18px] py-4 [&+&]:border-t",
-                  "md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]",
-                  "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(140px,0.7fr)_auto]",
+                  "grid gap-x-6 gap-y-3.5 border-t border-line px-5 py-5 max-sm:px-4",
+                  "sm:grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_204px_auto]",
                   flash[e.endpoint_id] === "good" && "animate-row-good",
                   flash[e.endpoint_id] === "bad" && "animate-row-bad",
                   flash[e.endpoint_id] === "info" && "animate-row-info",
@@ -246,41 +244,23 @@ export default function EndpointsPage({ api, endpoints, onChange, onAdd, onCheck
                 onAnimationEnd={() => setFlash((current) => without(current, e.endpoint_id))}
               >
                 <div className="grid min-w-0 content-start gap-1">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Dot color={colors[e.endpoint_id]} />
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Dot color={colors[e.endpoint_id]} className="size-3" />
                     <button
                       type="button"
                       onClick={() => setEditing(e.endpoint_id)}
-                      className="truncate text-left text-[15px] font-bold hover:underline"
+                      className="truncate text-left text-[17px] font-bold leading-snug hover:text-brand hover:underline"
                     >
                       {e.name}
                     </button>
                   </div>
-                  <div className="flex min-w-0 items-center gap-1 font-mono text-[12.5px] text-ink-3">
+                  <div className="flex min-w-0 items-center gap-1 font-mono text-[13px] text-ink-2">
                     <span className="truncate" title={e.base_url}>{shortUrl(e.base_url)}</span>
                     <CopyButton text={e.base_url} label={t.copyAddress(e.name)} />
                   </div>
                 </div>
 
-                <dl className="m-0 grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] content-start gap-x-3 gap-y-1 text-[13px]">
-                  <dt className="text-ink-3">{t.epFieldChip}</dt>
-                  <dd className="m-0 truncate font-medium text-ink">{e.meta?.gpu || "—"}</dd>
-                  <dt className="text-ink-3">{t.epFieldDraft}</dt>
-                  <dd className="m-0 truncate text-ink-2" title={draftName ?? undefined}>{draftName ? shortModelName(draftName) : "—"}</dd>
-                  <dt className="text-ink-3">{t.epFieldTarget}</dt>
-                  <dd className="m-0 truncate text-ink-2" title={targetName}>{shortModelName(targetName)}</dd>
-                  <dt className="text-ink-3">{t.epFieldAdaptive}</dt>
-                  <dd className="m-0">
-                    <span className={cx(
-                      "inline-flex items-center rounded-md px-1.5 py-px text-[11.5px] font-bold",
-                      adaptiveOn ? "bg-good-tint text-good" : "bg-sunken text-ink-3",
-                    )}>
-                      {adaptiveOn ? t.onLabel : t.offLabel}
-                    </span>
-                  </dd>
-                </dl>
-
-                <div className="grid content-start justify-items-start gap-1" aria-live="polite">
+                <div className="grid content-start justify-items-start gap-1.5 max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2.5" aria-live="polite">
                   <StatusCell
                     endpoint={e}
                     checkingFor={busy ? secondsSince(checking[e.endpoint_id], now) : null}
@@ -290,16 +270,38 @@ export default function EndpointsPage({ api, endpoints, onChange, onAdd, onCheck
                   />
                 </div>
 
-                <div className="flex flex-wrap items-start gap-1.5 lg:justify-end">
+                <dl className="m-0 grid min-w-0 grid-cols-2 gap-x-6 gap-y-3 text-[14.5px] sm:col-span-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.35fr)_minmax(0,1.35fr)_auto] lg:col-span-3 lg:row-start-2">
+                  {([
+                    [t.epFieldChip, e.meta?.gpu || "—", undefined],
+                    [t.epFieldDraft, draftName ? shortModelName(draftName) : "—", draftName ?? undefined],
+                    [t.epFieldTarget, shortModelName(targetName), targetName],
+                  ] as const).map(([term, value, whole]) => (
+                    <div key={term} className="grid min-w-0 content-start gap-0.5">
+                      <dt className="text-[13px] text-ink-2">{term}</dt>
+                      <dd className="m-0 font-medium leading-snug text-ink [overflow-wrap:anywhere]" title={whole}>{value}</dd>
+                    </div>
+                  ))}
+                  <div className="grid content-start justify-items-start gap-0.5">
+                    <dt className="text-[13px] text-ink-2">{t.epFieldAdaptive}</dt>
+                    <dd className={cx(
+                      "m-0 inline-flex items-center rounded-[6px] px-2 text-[13px] font-semibold leading-[22px]",
+                      adaptiveOn ? "bg-good-tint text-good" : "bg-sunken text-ink-2",
+                    )}>
+                      {adaptiveOn ? t.onLabel : t.offLabel}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="flex flex-wrap items-start gap-1.5 max-sm:grid max-sm:grid-cols-[1.3fr_1fr_1fr] max-sm:[&>button]:px-1 sm:col-span-2 lg:col-span-1 lg:col-start-3 lg:row-start-1">
                   <Button variant="ghost" icon={RefreshCw} loading={busy} disabled={busy} aria-label={t.checkEndpointAria(e.name)}
-                    className="px-2.5 py-1.5 text-[13px]" onClick={() => void check([e.endpoint_id])}>
+                    className="min-h-[34px] px-3 text-[14px]" onClick={() => void check([e.endpoint_id])}>
                     {t.actionCheck}
                   </Button>
-                  <Button variant="ghost" icon={Pencil} aria-label={t.editEndpointAria(e.name)} className="px-2.5 py-1.5 text-[13px]"
+                  <Button variant="ghost" icon={Pencil} aria-label={t.editEndpointAria(e.name)} className="min-h-[34px] px-3 text-[14px]"
                     onClick={() => setEditing(e.endpoint_id)}>
                     {t.actionEdit}
                   </Button>
-                  <Button variant="danger" icon={Trash2} aria-label={t.deleteEndpointAria(e.name)} disabled={busy} className="px-2.5 py-1.5 text-[13px]"
+                  <Button variant="danger" icon={Trash2} aria-label={t.deleteEndpointAria(e.name)} disabled={busy} className="min-h-[34px] px-3 text-[14px]"
                     onClick={() => setConfirm(e.endpoint_id)}>
                     {t.actionDelete}
                   </Button>

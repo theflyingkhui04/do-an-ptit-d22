@@ -10,7 +10,9 @@ import {
   Dot,
   Drawer,
   EndpointChips,
+  H2,
   NeedEndpoint,
+  PANEL,
   PageHead,
   Pill,
   ReferencePicker,
@@ -80,11 +82,11 @@ function Stats({ result }: { result: QuestionResult }) {
     [t.statTokens, formatNumber(first?.completion_tokens, lang)],
   ];
   return (
-    <dl className="grid grid-cols-2 overflow-hidden rounded-lg border border-line sm:grid-cols-4">
-      {cells.map(([term, value], i) => (
-        <div key={term} className={cx("grid min-w-0 gap-px px-2.5 py-1.5", i > 0 && "sm:border-l", i % 2 === 1 && "border-l", i >= 2 && "border-t sm:border-t-0", "border-line")}>
-          <dt className="truncate text-[11.5px] text-ink-3">{term}</dt>
-          <dd className="num m-0 whitespace-nowrap text-[14px] font-semibold">{value}</dd>
+    <dl className="m-0 flex flex-wrap justify-between gap-x-5 gap-y-1.5 border-y border-line py-2.5">
+      {cells.map(([term, value]) => (
+        <div key={term} className="grid">
+          <dt className="text-[13px] leading-tight text-ink-2">{term}</dt>
+          <dd className="num m-0 whitespace-nowrap text-[15.5px] font-semibold">{value}</dd>
         </div>
       ))}
     </dl>
@@ -97,23 +99,23 @@ function SqlDetails({ result }: { result: QuestionResult }) {
   const [open, setOpen] = useState(blocked);
   if (!result.sql) return null;
   return (
-    <details open={open} className="rounded-lg border border-line">
+    <details open={open}>
       <summary
         onClick={(event) => {
           event.preventDefault();
           setOpen(!open);
         }}
-        className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[13px] font-semibold text-ink-2 [&::-webkit-details-marker]:hidden"
+        className="flex min-h-[34px] cursor-pointer list-none items-center gap-2 text-[14px] font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden"
       >
-        <ChevronRight aria-hidden className={cx("size-3.5 transition-transform", open && "rotate-90")} />
+        <ChevronRight aria-hidden className={cx("size-4 transition-transform", open && "rotate-90")} />
         <span>{t.sqlQuery}</span>
         {!blocked && (
-          <span className="ml-auto inline-flex items-center gap-1 font-medium text-good"><ShieldCheck aria-hidden className="size-3.5" />{t.sqlValidated}</span>
+          <span className="ml-auto inline-flex items-center gap-1.5 text-good"><ShieldCheck aria-hidden className="size-4" />{t.sqlValidated}</span>
         )}
       </summary>
-      <div className="grid gap-2 border-t border-line p-2.5">
+      <div className="grid gap-2 pt-1.5">
         <SqlBlock sql={result.sql} />
-        {result.first_error && <p className="text-[12.5px] text-ink-3">{t.sqlFirstError} <span className="font-mono">{result.first_error}</span></p>}
+        {result.first_error && <p className="text-[13px] text-ink-2">{t.sqlFirstError} <span className="font-mono [overflow-wrap:anywhere]">{result.first_error}</span></p>}
       </div>
     </details>
   );
@@ -133,16 +135,16 @@ function Column({ endpoint, color, answer, base, now }: {
   const ungrounded = r?.ungrounded_numbers ?? [];
   let body: ReactNode;
   if (answer.error) {
-    body = <p role="alert" className="text-[14px] text-bad">{answer.error}</p>;
+    body = <p role="alert" className="text-[15px] text-bad">{answer.error}</p>;
   } else if (!r) {
     body = <p className="text-ink-3">{t.node2RunningText}</p>;
   } else {
     body = (
       <>
         {r.status === "error" ? (
-          <p role="alert" className="min-h-[3em] text-[14px] text-bad">{r.error}</p>
+          <p role="alert" className="min-h-[3em] text-[15px] text-bad [overflow-wrap:anywhere]">{r.error}</p>
         ) : r.answer ? (
-          <p className="min-h-[3em] whitespace-pre-line text-base leading-normal">{r.answer}</p>
+          <p className="min-h-[3em] whitespace-pre-line text-[16.5px] font-medium leading-normal">{r.answer}</p>
         ) : (
           <p className="min-h-[3em] text-ink-3">
             {r.status === "no_data" ? t.node2NoDataText : t.node2NoAnswerText}
@@ -158,7 +160,7 @@ function Column({ endpoint, color, answer, base, now }: {
         )}
         {r.status === "ok" && (
           <div className="grid gap-1.5">
-            {diff && diff.size > 0 && <span className="text-[12.5px] font-semibold text-warn">{t.diffRowsCount(diff.size)}</span>}
+            {diff && diff.size > 0 && <span className="text-[13.5px] font-medium text-warn">{t.diffRowsCount(diff.size)}</span>}
             <ResultTable columns={r.columns} rows={r.rows} differs={diff ? (i) => diff.has(i) : undefined} />
           </div>
         )}
@@ -167,12 +169,12 @@ function Column({ endpoint, color, answer, base, now }: {
     );
   }
   return (
-    <article aria-label={endpoint.name} className="grid min-w-0 content-start overflow-hidden rounded-xl border border-line bg-surface">
-      <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-line bg-sunken px-3.5 py-2.5">
-        <span className="flex min-w-0 items-center gap-2 font-bold"><Dot color={color} /><span className="truncate">{endpoint.name}</span></span>
+    <article aria-label={endpoint.name} className={cx(PANEL, "grid content-start overflow-hidden")}>
+      <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-5 pb-1 pt-4">
+        <span className="flex min-w-0 items-center gap-2.5 text-[16px] font-bold"><Dot color={color} className="size-3" /><span className="truncate">{endpoint.name}</span></span>
         <span className="ml-auto"><StatusPill answer={answer} now={now} /></span>
       </header>
-      <div className="grid min-w-0 gap-3 p-3.5">{body}</div>
+      <div className="grid min-w-0 gap-3 px-5 pb-4 pt-1.5">{body}</div>
     </article>
   );
 }
@@ -197,24 +199,22 @@ function Compare({ base, others, colors }: {
   };
   const side = (endpoint: Endpoint, r: QuestionResult) => ({ name: endpoint.name, color: colors[endpoint.endpoint_id], tpotMs: firstSql(r)?.tpot_ms });
   return (
-    <div className="border-t border-line pt-4">
-      <Summary
-        refName={base.endpoint.name}
-        columns={[t.colResult, t.colSpeed]}
-        rows={others.map(({ endpoint, result: r }) => ({
-          id: endpoint.endpoint_id,
-          name: endpoint.name,
-          color: colors[endpoint.endpoint_id],
-          cells: [
-            <span key="result" className="flex flex-wrap items-center gap-1.5">
-              {verdict(r)}
-              {r.repairs > 0 && <Pill tone="idle">{t.repairedNote(r.repairs)}</Pill>}
-            </span>,
-            <Speed key="speed" mine={side(endpoint, r)} base={side(base.endpoint, b)} />,
-          ],
-        }))}
-      />
-    </div>
+    <Summary
+      refName={base.endpoint.name}
+      columns={[t.colResult, t.colSpeed]}
+      rows={others.map(({ endpoint, result: r }) => ({
+        id: endpoint.endpoint_id,
+        name: endpoint.name,
+        color: colors[endpoint.endpoint_id],
+        cells: [
+          <span key="result" className="flex flex-wrap items-center gap-1.5">
+            {verdict(r)}
+            {r.repairs > 0 && <Pill tone="idle">{t.repairedNote(r.repairs)}</Pill>}
+          </span>,
+          <Speed key="speed" mine={side(endpoint, r)} base={side(base.endpoint, b)} />,
+        ],
+      }))}
+    />
   );
 }
 
@@ -226,10 +226,10 @@ function ViewsDrawer({ onClose }: { onClose: () => void }) {
         {VIEWS.map((v) => (
           <section key={v.name} className="grid gap-1.5">
             <h3 className="text-[14px]">
-              <code className="font-mono text-[13px] font-semibold">{v.name}</code>
+              <code className="font-mono text-[14.5px] font-semibold">{v.name}</code>
             </h3>
             <div className="flex flex-wrap gap-1">
-              {v.columns.map((c) => <code key={c} className="rounded-md bg-sunken px-1.5 font-mono text-[12px] text-ink-2">{c}</code>)}
+              {v.columns.map((c) => <code key={c} className="rounded-[6px] bg-sunken px-2 py-0.5 font-mono text-[13px] text-ink-2">{c}</code>)}
             </div>
           </section>
         ))}
@@ -297,15 +297,15 @@ export default function Node2Page({ api, endpoints, go, onBusy }: {
 
   return (
     <>
-      <PageHead title={t.pageNode2} actions={<Button variant="ghost" icon={DatabaseZap} onClick={() => setViews(true)}>{t.dataSchemaBtn}</Button>} />
+      <PageHead title={t.pageNode2} />
 
-      <section aria-label={t.questionSectionAria} className="grid gap-3.5 rounded-xl border border-line bg-surface p-[18px]">
+      <section aria-label={t.questionSectionAria} className="grid gap-3.5">
         <form
           onSubmit={(event) => {
             event.preventDefault();
             ask(question, Date.now());
           }}
-          className="rounded-xl border border-line bg-surface focus-within:border-lane-1 focus-within:ring-3 focus-within:ring-lane-1/20"
+          className="rounded-2xl border-[1.5px] border-edge bg-surface px-5 py-4 focus-within:border-brand focus-within:ring-3 focus-within:ring-brand/15 max-sm:px-4"
         >
           <label htmlFor="question" className="sr-only">{t.questionLabel}</label>
           <textarea
@@ -321,45 +321,48 @@ export default function Node2Page({ api, endpoints, go, onBusy }: {
               }
             }}
             placeholder={t.questionPlaceholder}
-            className="block min-h-[60px] w-full resize-none bg-transparent px-4 pb-1.5 pt-3.5 text-base leading-snug outline-none"
+            className="block min-h-[54px] w-full resize-none bg-transparent text-[18px] font-medium leading-snug outline-none placeholder:font-normal placeholder:text-ink-3"
           />
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-3 pb-2.5 pl-4">
-            <span className="text-[13px] text-ink-3">{t.selectLlm}</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 pt-2.5">
+            <span className="text-[14px] font-medium text-ink-2 max-sm:w-full">{t.selectLlm}</span>
             <EndpointChips
               endpoints={endpoints}
               selected={selected}
               onToggle={(id) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(-MAX_ENDPOINTS)))}
             />
-            <Button type="submit" icon={Play} loading={busy} disabled={busy || !question.trim() || order.length === 0} className="ml-auto">
+            <Button type="submit" icon={Play} loading={busy} disabled={busy || !question.trim() || order.length === 0} className="ml-auto min-w-[132px] max-sm:w-full">
               {busy ? t.runningQueryBtn : t.runQueryBtn}
             </Button>
           </div>
         </form>
-        <div className="flex flex-wrap items-center gap-1.5" aria-label={t.sampleQuestionsLabel} role="group">
-          <span className="mr-0.5 text-[13px] text-ink-3">{t.sampleQuestionsLabel}</span>
-          {questions.map((q) => (
-            <button
-              key={q.id}
-              type="button"
-              title={q.question}
-              onClick={() => ask(q.question, Date.now())}
-              disabled={busy}
-              className={cx(
-                "rounded-full border px-3 py-1 text-left text-[13px] text-ink-2 hover:bg-sunken hover:text-ink disabled:opacity-50",
-                round?.question === q.question ? "border-ink font-semibold text-ink" : "border-line",
-              )}
-            >
-              <b className="mr-1 font-semibold text-ink-3">{q.id}</b>{q.short}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-3">
+          <div className="flex min-w-0 flex-[1_1_440px] flex-wrap items-center gap-2" aria-label={t.sampleQuestionsLabel} role="group">
+            <span className="text-[14px] font-medium text-ink-2 max-sm:w-full">{t.sampleQuestionsLabel}</span>
+            {questions.map((q) => (
+              <button
+                key={q.id}
+                type="button"
+                title={q.question}
+                onClick={() => ask(q.question, Date.now())}
+                disabled={busy}
+                className={cx(
+                  "min-h-[34px] rounded-[9px] border px-2.5 text-left text-[14px] disabled:opacity-60",
+                  round?.question === q.question ? "border-brand bg-brand-soft font-medium text-brand" : "border-line bg-surface text-ink-2 enabled:hover:border-brand enabled:hover:text-brand",
+                )}
+              >
+                <b className="mr-1.5 font-semibold opacity-70">{q.id}</b>{q.short}
+              </button>
+            ))}
+          </div>
+          <Button variant="ghost" icon={DatabaseZap} onClick={() => setViews(true)} className="min-h-[34px] px-3 text-[14px]">{t.dataSchemaBtn}</Button>
         </div>
       </section>
 
       {round && (
-        <section aria-label={t.resultsPanel} className="grid gap-4 rounded-xl border border-line bg-surface p-[18px]">
+        <section aria-label={t.resultsPanel} className="grid gap-4">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h2 className="text-[15px] font-bold">{t.resultsPanel}</h2>
-            <span className="text-ink-2">“{round.question}”</span>
+            <h2 className={H2}>{t.resultsPanel}</h2>
+            <span className="min-w-0 text-[15.5px] text-ink-2">“{round.question}”</span>
             {referenceId && (
               <span className="ml-auto">
                 <ReferencePicker
@@ -371,7 +374,7 @@ export default function Node2Page({ api, endpoints, go, onBusy }: {
               </span>
             )}
           </div>
-          <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))]">
+          <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
             {round.order.map((id) => {
               const endpoint = byId.get(id);
               return endpoint ? (

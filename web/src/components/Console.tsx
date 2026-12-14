@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ChevronRight, Gauge, LogOut, PanelLeftClose, PanelLeftOpen, Plus, Server } from "lucide-react";
+import { ChevronRight, Gauge, LogOut, PanelLeftClose, PanelLeftOpen, Plus, Server } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 
 import AddEndpointDrawer from "@/components/AddEndpointDrawer";
@@ -10,7 +10,7 @@ import Node1Page from "@/components/Node1Page";
 import Node2Page from "@/components/Node2Page";
 import Node3Page from "@/components/Node3Page";
 import ResultPage from "@/components/ResultPage";
-import { BrandMark, Button, LanguageSwitcher, Spinner, cx } from "@/components/ui";
+import { BrandMark, Button, LanguageSwitcher, Notice, PANEL, Spinner, cx } from "@/components/ui";
 import { createApi, readKey, saveKey, withUnauthorizedHandler, type Api, type Endpoint } from "@/lib/api";
 import { I18nProvider, useI18n, type Lang } from "@/lib/i18n";
 
@@ -212,17 +212,32 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
   const current = pages.find((p) => p.id === page);
   const groups = [...new Set(pages.map((p) => p.group))];
 
+  const mark = (id: PageId, place: string) => work[id] && page !== id && (
+    <span className={cx("size-2.5 shrink-0 rounded-full ring-2 ring-rail", work[id] === "run" ? "bg-[#e89a1f] motion-safe:animate-pulse" : "bg-[#2fa866]", place)}>
+      <span className="sr-only">{work[id] === "run" ? t.pageRunning : t.pageHasResult}</span>
+    </span>
+  );
+  const number = (step: number, on: boolean, size: string) => (
+    <span
+      aria-hidden
+      className={cx("grid shrink-0 place-items-center rounded-full border-[1.5px] text-[12.5px] font-semibold", size,
+        on ? "border-brand-fill bg-brand-fill text-brand-ink" : "border-current")}
+    >
+      {step}
+    </span>
+  );
+
   return (
-    <div className={cx("min-h-[calc(100vh/var(--z,1))] text-[14.5px] leading-[1.55] md:grid md:grid-cols-[68px_minmax(0,1fr)] md:bg-[linear-gradient(to_right,var(--rail)_68px,transparent_68px)]", full("wide:grid-cols-[248px_minmax(0,1fr)] wide:bg-[linear-gradient(to_right,var(--rail)_248px,transparent_248px)]"))}>
-      <nav id={NAV_ID} aria-label={t.navLabel} className={cx("hidden bg-rail text-rail-ink md:sticky md:top-0 md:flex md:h-[calc(100vh/var(--z,1))] md:flex-col md:items-stretch md:gap-5 md:overflow-y-auto md:px-2.5 md:py-[18px]", full("wide:px-3"))}>
-        <div className={cx("flex shrink-0 items-center gap-2.5 md:justify-center", full("wide:justify-start wide:px-2"))}>
+    <div className={cx("min-h-[calc(100vh/var(--z,1))] text-[14.5px] leading-[1.55] md:grid md:grid-cols-[68px_minmax(0,1fr)] md:bg-[linear-gradient(to_right,var(--rail)_68px,transparent_68px)]", full("wide:grid-cols-[264px_minmax(0,1fr)] wide:bg-[linear-gradient(to_right,var(--rail)_264px,transparent_264px)]"))}>
+      <nav id={NAV_ID} aria-label={t.navLabel} className={cx("hidden bg-rail text-rail-ink md:sticky md:top-0 md:flex md:h-[calc(100vh/var(--z,1))] md:flex-col md:items-stretch md:gap-6 md:overflow-y-auto md:px-2.5 md:py-4", full("wide:px-3.5"))}>
+        <div className={cx("flex min-h-[38px] shrink-0 items-center gap-3 md:justify-center", full("wide:justify-start wide:px-1.5"))}>
           <BrandMark size={32} />
-          <b className={cx("hidden text-base leading-tight text-white", full("wide:block"))}>FlexSDS Benchmark</b>
+          <b className={cx("hidden whitespace-nowrap text-[16px] font-bold leading-tight text-ink", full("wide:block"))}>FlexSDS Benchmark</b>
         </div>
-        <div className="flex gap-1 md:grid md:gap-4">
+        <div className="grid gap-5">
           {groups.map((group) => (
-            <div key={group} className="flex gap-1 md:grid md:gap-0.5">
-              <div className={cx("hidden px-2.5 pb-1.5 text-xs text-[#7d8a97]", full("wide:block"))}>{group}</div>
+            <div key={group} className="grid gap-1">
+              <div className={cx("hidden px-3 pb-1 text-[13px] font-medium", full("wide:block"))}>{group}</div>
               {pages.filter((p) => p.group === group).map((p) => (
                 <a
                   key={p.id}
@@ -234,44 +249,28 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
                     go(p.id);
                   }}
                   className={cx(
-                    "group relative flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 hover:bg-rail-active hover:text-white",
-                    "md:h-10 md:justify-center md:px-0",
-                    full("wide:h-auto wide:justify-start wide:px-2.5"),
-                    page === p.id && "bg-rail-active font-semibold text-white",
+                    "relative flex h-[42px] shrink-0 items-center justify-center gap-2.5 whitespace-nowrap rounded-[10px] text-[14.5px] font-medium",
+                    full("wide:justify-start wide:px-3"),
+                    page === p.id
+                      ? "bg-rail-active font-semibold text-brand shadow-[0_1px_3px_rgb(var(--shade)/0.12)]"
+                      : "hover:bg-[color-mix(in_srgb,var(--rail-active)_55%,transparent)] hover:text-ink",
+                    // the three steps are one sequence: a line joins their numbers
+                    (p.step ?? 0) > 1 && "before:absolute before:-top-[13px] before:left-1/2 before:h-[22px] before:w-[1.5px] before:-translate-x-1/2 before:bg-rail-ink/35",
+                    (p.step ?? 0) > 1 && full("wide:before:left-[23px]"),
                   )}
                 >
-                  {p.step ? (
-                    <span
-                      className={cx(
-                        "grid size-5 shrink-0 place-items-center rounded-md border text-xs font-bold",
-                        page === p.id ? "border-white bg-white text-rail" : "border-[#3a4a5a]",
-                      )}
-                    >
-                      {p.step}
-                    </span>
-                  ) : p.id === "result" ? (
-                    <Gauge aria-hidden className="size-5 shrink-0" />
+                  {p.step ? number(p.step, page === p.id, "size-[22px]") : p.id === "result" ? (
+                    <Gauge aria-hidden className="size-[22px] shrink-0" strokeWidth={1.9} />
                   ) : (
-                    <Server aria-hidden className="size-5 shrink-0" />
+                    <Server aria-hidden className="size-[22px] shrink-0" strokeWidth={1.9} />
                   )}
-                  <span className={cx("md:sr-only", full("wide:not-sr-only"))}>{p.label}</span>
-                  {work[p.id] && page !== p.id && (
-                    <span
-                      className={cx(
-                        "size-2.5 shrink-0 rounded-full ring-2 ring-rail",
-                        work[p.id] === "run" ? "bg-[#f0b44f] motion-safe:animate-pulse" : "bg-[#45c25f]",
-                        "ml-1.5 md:absolute md:left-2 md:top-1 md:ml-0",
-                        full("wide:static wide:ml-auto"),
-                      )}
-                    >
-                      <span className="sr-only">{work[p.id] === "run" ? t.pageRunning : t.pageHasResult}</span>
-                    </span>
-                  )}
+                  <span className={cx("sr-only", full("wide:not-sr-only wide:whitespace-nowrap"))}>{p.label}</span>
+                  {mark(p.id, cx("absolute right-1.5 top-1.5", full("wide:static wide:ml-auto")))}
                   {p.id === "endpoints" && endpoints && (
                     <>
-                      <span className={cx(work.endpoints && page !== "endpoints" ? "ml-2" : "ml-auto", "hidden rounded-md border border-[#2c3a48] px-1.5 text-[11.5px] text-[#8796a5]", full("wide:inline"))}>{list.length}</span>
+                      <span className={cx(work.endpoints && page !== "endpoints" ? "ml-2" : "ml-auto", "num hidden min-w-6 rounded-[7px] bg-[color-mix(in_srgb,var(--rail-ink)_14%,transparent)] px-1.5 text-center text-[13px] leading-[22px]", full("wide:inline"))}>{list.length}</span>
                       {list.length > 0 && (
-                        <span aria-hidden className={cx("absolute right-1 top-0.5 hidden min-w-4 rounded-full bg-[#3a4a5a] px-1 text-center text-[10.5px] leading-4 text-white md:block", full("wide:hidden"))}>
+                        <span aria-hidden className={cx("num absolute -right-0.5 -top-0.5 hidden min-w-[18px] rounded-full bg-brand-fill px-1 text-center text-[11px] font-semibold leading-[18px] text-brand-ink md:block", full("wide:hidden"), work.endpoints && page !== "endpoints" && "md:hidden")}>
                           {list.length}
                         </span>
                       )}
@@ -283,28 +282,22 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
           ))}
         </div>
         {onSignOut && (
-          <>
-            <div className={cx("mt-auto hidden gap-2 rounded-xl bg-rail-active p-3 text-[13px]", full("wide:grid"))}>
-              <button type="button" onClick={onSignOut} className="flex items-center gap-2 text-[#8796a5] hover:text-white">
-                <LogOut aria-hidden className="size-4" /> {t.signOut}
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={onSignOut}
-              title={t.signOut}
-              aria-label={t.signOut}
-              className={cx("mt-auto hidden size-10 place-items-center self-center rounded-lg text-[#8796a5] hover:bg-rail-active hover:text-white md:grid", full("wide:hidden"))}
-            >
-              <LogOut aria-hidden className="size-4" />
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={onSignOut}
+            title={t.signOut}
+            aria-label={t.signOut}
+            className={cx("mt-auto hidden h-[42px] shrink-0 items-center justify-center gap-3 rounded-[10px] text-[14.5px] font-medium hover:bg-[color-mix(in_srgb,var(--rail-active)_55%,transparent)] hover:text-ink md:flex", full("wide:justify-start wide:px-3"))}
+          >
+            <LogOut aria-hidden className="size-5 shrink-0" strokeWidth={1.9} />
+            <span className={cx("sr-only", full("wide:not-sr-only"))}>{t.signOut}</span>
+          </button>
         )}
       </nav>
 
       <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-10 flex min-h-[54px] items-center gap-2 border-b border-line bg-surface px-3 py-2 md:min-h-0 md:flex-wrap md:gap-x-3 md:gap-y-2 md:px-6 md:py-3">
-          <span className="mr-auto flex min-w-0 items-center gap-2 text-[15.5px] font-bold md:hidden">
+        <header className="sticky top-0 z-10 flex min-h-[56px] items-center gap-2 border-b border-line bg-ground px-3 py-2 md:min-h-[62px] md:gap-x-3 md:px-6">
+          <span className="mr-auto flex min-w-0 items-center gap-2.5 text-[16.5px] font-bold md:hidden">
             <BrandMark size={28} className="ring-1 ring-line" />
             FlexSDS
           </span>
@@ -315,28 +308,30 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
             aria-expanded={!collapsed}
             aria-label={collapsed ? t.expandSidebar : t.collapseSidebar}
             title={collapsed ? t.expandSidebar : t.collapseSidebar}
-            className="hidden size-9 place-items-center rounded-lg border border-line text-ink-2 hover:bg-sunken hover:text-ink wide:grid"
+            className="-ml-2 hidden size-9 shrink-0 place-items-center rounded-[10px] text-ink-2 hover:bg-sunken hover:text-brand wide:grid"
           >
-            {collapsed ? <PanelLeftOpen aria-hidden className="size-[18px]" /> : <PanelLeftClose aria-hidden className="size-[18px]" />}
+            {collapsed ? <PanelLeftOpen aria-hidden className="size-5" /> : <PanelLeftClose aria-hidden className="size-5" />}
           </button>
-          <div className="hidden items-center gap-2 text-[13.5px] text-ink-3 md:flex">
-            <span>{current?.crumb ?? ""}</span>
-            <ChevronRight aria-hidden className="size-4" />
-            <b className="font-semibold text-ink">{current?.label ?? ""}</b>
-          </div>
-          <div className="ml-auto flex items-center gap-2 md:flex-wrap md:gap-2.5">
+          {current && (
+            <div className="hidden min-w-0 items-center gap-2 md:flex">
+              <span className="whitespace-nowrap text-[14px] text-ink-3 max-lg:hidden">{current.crumb}</span>
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3 max-lg:hidden" />
+              <b className="truncate text-[20px] font-bold tracking-[-0.01em] text-ink">{current.label}</b>
+            </div>
+          )}
+          <div className="ml-auto flex shrink-0 items-center gap-2 md:gap-2.5">
             <LanguageSwitcher />
             {endpoints && (
               <button
                 type="button"
                 onClick={() => go("endpoints")}
                 aria-label={list.length === 0 ? t.noEndpointsShort : t.endpointsRunning(running, list.length)}
-                className="inline-flex items-center gap-2 rounded-lg border border-line px-2.5 py-1.5 text-[13.5px] hover:bg-sunken"
+                className="inline-flex min-h-[38px] items-center gap-2 whitespace-nowrap rounded-[10px] px-2.5 text-[14px] font-medium text-ink-2 hover:bg-sunken hover:text-ink"
                 data-testid="endpoint-summary"
               >
                 {checking > 0
                   ? <Spinner className="text-ink-3" />
-                  : <Activity aria-hidden className={cx("size-4", running > 0 ? "text-good" : "text-ink-3")} />}
+                  : <span aria-hidden className={cx("size-2.5 rounded-full", running > 0 ? "bg-[#2fa866]" : "bg-ink-3")} />}
                 {list.length === 0
                   ? <span className="max-md:hidden">{t.noEndpointsShort}</span>
                   : (
@@ -347,26 +342,24 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
                   )}
               </button>
             )}
-            <Button icon={Plus} onClick={() => setAdding(true)} aria-label={t.addEndpoint} className="max-md:px-2.5">
+            <Button variant="ghost" icon={Plus} onClick={() => setAdding(true)} aria-label={t.addEndpoint} className="max-md:px-2.5">
               <span className="max-md:hidden">{t.addEndpoint}</span>
             </Button>
           </div>
         </header>
 
-        <main className="grid w-full max-w-[1360px] gap-5 px-4 pb-24 pt-6 sm:px-6 md:pb-10">
+        <main className="grid w-full max-w-[1360px] gap-5 px-4 pb-28 pt-5 sm:px-6 md:pb-12">
           {!endpoints && !loadError && slow && (
-            <div role="status" className="flex items-start gap-3.5 rounded-xl border border-line bg-surface p-[18px]">
-              <Spinner className="mt-0.5 size-5 text-ink-3" />
+            <div role="status" className={cx(PANEL, "flex items-start gap-3.5 p-5")}>
+              <Spinner className="mt-0.5 size-5 text-brand" />
               <div>
-                <b className="block">{t.connectingTitle}</b>
-                <span className="text-[13.5px] text-ink-3">{t.connectingHint}</span>
+                <b className="block text-[16px]">{t.connectingTitle}</b>
+                <span className="text-[14px] text-ink-2">{t.connectingHint}</span>
               </div>
             </div>
           )}
           {loadError && !endpoints && (
-            <div role="alert" className="rounded-xl bg-bad-tint px-4 py-3 text-bad">
-              {t.loadEndpointsError}: {loadError}
-            </div>
+            <Notice tone="bad">{t.loadEndpointsError}: {loadError}</Notice>
           )}
           {endpoints && (
             <>
@@ -381,7 +374,7 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
       </div>
 
       {/* phones: the five pages one tap away, always in view */}
-      <nav aria-label={t.tabBarLabel} className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 gap-0.5 border-t border-[#2c3a48] bg-rail px-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] pt-1.5 text-rail-ink md:hidden">
+      <nav aria-label={t.tabBarLabel} className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 gap-0.5 border-t border-line bg-surface px-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] pt-1.5 text-ink-2 md:hidden">
         {pages.map((p) => (
           <a
             key={p.id}
@@ -392,27 +385,19 @@ function Shell({ api, pollMs, onSignOut }: { api: Api; pollMs: number; onSignOut
               go(p.id);
             }}
             className={cx(
-              "relative grid min-h-[54px] content-center justify-items-center gap-1 rounded-lg px-0.5 py-1 text-center text-[11.5px] leading-tight",
-              page === p.id && "bg-rail-active font-semibold text-white",
+              "relative grid min-h-[54px] content-center justify-items-center gap-1 rounded-[10px] px-0.5 py-1 text-center text-[12px] leading-tight",
+              page === p.id && "bg-brand-soft font-semibold text-brand",
             )}
           >
-            {p.step ? (
-              <span aria-hidden className={cx("grid size-[22px] place-items-center rounded-md border text-xs font-bold", page === p.id ? "border-white bg-white text-rail" : "border-[#3a4a5a]")}>
-                {p.step}
-              </span>
-            ) : p.id === "result" ? (
-              <Gauge aria-hidden className="size-[22px]" />
+            {p.step ? number(p.step, page === p.id, "size-[22px]") : p.id === "result" ? (
+              <Gauge aria-hidden className="size-[22px]" strokeWidth={1.9} />
             ) : (
-              <Server aria-hidden className="size-[22px]" />
+              <Server aria-hidden className="size-[22px]" strokeWidth={1.9} />
             )}
             <span>{p.short}</span>
-            {work[p.id] && page !== p.id && (
-              <span className={cx("absolute left-[calc(50%-22px)] top-0.5 size-2.5 rounded-full ring-2 ring-rail", work[p.id] === "run" ? "bg-[#f0b44f] motion-safe:animate-pulse" : "bg-[#45c25f]")}>
-                <span className="sr-only">{work[p.id] === "run" ? t.pageRunning : t.pageHasResult}</span>
-              </span>
-            )}
+            {mark(p.id, "absolute left-[calc(50%-22px)] top-0.5 ring-surface")}
             {p.id === "endpoints" && list.length > 0 && (
-              <span aria-hidden className="absolute left-[calc(50%+6px)] top-0.5 min-w-4 rounded-full bg-[#3a4a5a] px-1 text-center text-[10.5px] leading-4 text-white">
+              <span aria-hidden className="num absolute left-[calc(50%+6px)] top-0.5 min-w-[18px] rounded-full bg-brand-fill px-1 text-center text-[11px] font-semibold leading-[18px] text-brand-ink">
                 {list.length}
               </span>
             )}

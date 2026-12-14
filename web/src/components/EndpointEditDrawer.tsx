@@ -3,7 +3,7 @@
 import { FileJson, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
-import { Button, Drawer, Notice, baseModel, cx } from "@/components/ui";
+import { Button, Drawer, FIELD, Notice, baseModel, cx } from "@/components/ui";
 import type { Api, Endpoint, EndpointChange, EndpointNotes } from "@/lib/api";
 import {
   CLI_GPUS,
@@ -22,13 +22,14 @@ import { useI18n } from "@/lib/i18n";
 const OTHER_GPU = "other";
 const chosenGpu = (pick: string, other: string) => (pick === OTHER_GPU ? other.trim() : pick);
 
-const field = "w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2";
-const label = "text-[13px] font-semibold text-ink-2";
+const field = `${FIELD} min-h-10`;
+const label = "text-[14px] font-medium text-ink-2";
+const legend = "mb-2 text-[15.5px] font-bold";
 
 function Fact({ term, children, tone }: { term: string; children: React.ReactNode; tone?: "bad" }) {
   return (
     <>
-      <dt className="text-ink-3">{term}</dt>
+      <dt className="text-ink-2">{term}</dt>
       <dd className={cx("m-0 [overflow-wrap:anywhere]", tone === "bad" && "text-bad")}>{children}</dd>
     </>
   );
@@ -158,10 +159,10 @@ export default function EndpointEditDrawer({ api, endpoint: e, paused, onClose, 
         </>
       )}
     >
-      <form id={`${id}-form`} onSubmit={save} noValidate className="grid content-start gap-6">
+      <form id={`${id}-form`} onSubmit={save} noValidate className="grid content-start gap-7">
         <fieldset className="grid gap-2">
-          <legend className="mb-2 text-[13.5px] font-bold">{t.sectionInfo}</legend>
-          <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13.5px]">
+          <legend className={legend}>{t.sectionInfo}</legend>
+          <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-5 gap-y-1.5 text-[14.5px]">
             <Fact term={t.factPlatform}>{platformLabel(e.platform, lang)}</Fact>
             <Fact term={t.factModel}>{baseModel(e)}</Fact>
             <Fact term={t.factContext}>{e.max_model_len ? t.contextTokens(e.max_model_len.toLocaleString(localeTag(lang))) : t.unknown}</Fact>
@@ -173,7 +174,7 @@ export default function EndpointEditDrawer({ api, endpoint: e, paused, onClose, 
         </fieldset>
 
         <fieldset className="grid gap-3">
-          <legend className="mb-2 text-[13.5px] font-bold">{t.sectionIdentity}</legend>
+          <legend className={legend}>{t.sectionIdentity}</legend>
           <div className="grid gap-1.5">
             <label htmlFor={`${id}-name`} className={label}>{t.aliasLabel}</label>
             <input id={`${id}-name`} ref={first} value={name} maxLength={80} placeholder={t.aliasPlaceholder} onChange={(ev) => setName(ev.target.value)} className={field} />
@@ -185,15 +186,15 @@ export default function EndpointEditDrawer({ api, endpoint: e, paused, onClose, 
         </fieldset>
 
         <fieldset className="grid gap-3">
-          <legend className="mb-1 text-[13.5px] font-bold">{t.sectionConfig}</legend>
+          <legend className={legend}>{t.sectionConfig}</legend>
           <div className="grid justify-items-start gap-1.5">
-            <label htmlFor={`${id}-file`} className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface px-3 py-1.5 text-[13px] font-semibold hover:bg-sunken has-[+input:focus-visible]:outline-2">
+            <label htmlFor={`${id}-file`} className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-[10px] border border-edge bg-surface px-4 text-[14.5px] font-semibold hover:border-brand hover:text-brand has-[+input:focus-visible]:outline-2 has-[+input:focus-visible]:outline-brand">
               <FileJson aria-hidden className="size-4" /> {t.importConfig}
             </label>
             <input id={`${id}-file`} type="file" accept="application/json,.json" className="sr-only" onChange={(ev) => void readConfig(ev.target.files?.[0])} />
           </div>
           {loaded && <Notice tone={loaded.tone}>{loaded.text}</Notice>}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,0.62fr)_minmax(0,1fr)]">
             <div className="grid min-w-0 content-start gap-1.5">
               <label htmlFor={`${id}-gpu`} className={label}>{t.gpuLabel}</label>
               <select id={`${id}-gpu`} value={gpuPick} onChange={(ev) => setGpuPick(ev.target.value)} className={field}>

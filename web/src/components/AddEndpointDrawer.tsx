@@ -3,7 +3,7 @@
 import { CheckCircle2, CircleCheck, KeyRound, Plug, RefreshCw, SearchCheck, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { Button, CopyButton, Drawer, Notice, Spinner, secondsSince, useNow } from "@/components/ui";
+import { Button, CopyButton, Drawer, FIELD, Notice, Spinner, secondsSince, useNow } from "@/components/ui";
 import type { Api, DetectResult, Endpoint } from "@/lib/api";
 import { nextAlias, platformLabel } from "@/lib/endpoints";
 import { formatMs, localeTag } from "@/lib/format";
@@ -29,7 +29,7 @@ function failed(input: string, message: string): DetectResult {
 
 function Took({ ms }: { ms?: number }) {
   const { lang } = useI18n();
-  return ms === undefined ? null : <span className="num ml-auto shrink-0 pl-2 text-[12px] text-ink-3">{formatMs(ms, lang)}</span>;
+  return ms === undefined ? null : <span className="num ml-auto shrink-0 pl-2 text-[13px] text-ink-3">{formatMs(ms, lang)}</span>;
 }
 
 function Row({ check, suggestedAlias, onName, onKey, onRecheck }: {
@@ -41,15 +41,21 @@ function Row({ check, suggestedAlias, onName, onKey, onRecheck }: {
 }) {
   const { lang, t } = useI18n();
   const { input, result: r } = check;
-  const shell = "flex animate-fade-in items-start gap-2.5 rounded-lg border border-line px-3 py-2.5";
-  const address = <span className="truncate font-mono text-[13px]" title={input}>{input}</span>;
+  const shell = "flex animate-fade-in items-start gap-3 rounded-xl border border-line px-4 py-3.5";
+  // the time sits beside the address, so what follows can use the full width
+  const address = (
+    <span className="flex min-w-0 items-baseline justify-between">
+      <span className="truncate font-mono text-[13px]" title={input}>{input}</span>
+      <Took ms={check.ms} />
+    </span>
+  );
   if (!r) {
     return (
       <li data-testid="check-running" className={`${shell} border-dashed`}>
-        <Spinner className="mt-0.5 text-ink-3" />
-        <div className="grid min-w-0 gap-0.5">
+        <Spinner className="mt-0.5 text-brand" />
+        <div className="grid min-w-0 flex-1 gap-0.5">
           {address}
-          <span className="text-[13px] text-ink-3">{t.checkingModels}</span>
+          <span className="text-[14px] text-ink-2">{t.checkingModels}</span>
         </div>
       </li>
     );
@@ -60,12 +66,12 @@ function Row({ check, suggestedAlias, onName, onKey, onRecheck }: {
         <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0 text-good" />
         <div className="grid min-w-0 flex-1 gap-2">
           {address}
-          <span className="text-[12.5px] text-ink-2">
+          <span className="text-[13.5px] text-ink-2 [overflow-wrap:anywhere]">
             <b className="text-ink">{r.model_id}</b> · {platformLabel(r.platform ?? "other", lang)}
             {r.max_model_len ? ` · ${t.contextTokens(r.max_model_len.toLocaleString(localeTag(lang)))}` : ""}
             {check.triedKey ? ` · ${t.hasApiKey}` : ""}
           </span>
-          <label className="grid gap-1 text-[13px] font-semibold text-ink-2">
+          <label className="grid gap-1.5 pt-1 text-[14px] font-medium">
             <span>{t.aliasLabel}</span>
             <input
               aria-label={t.aliasAria(input)}
@@ -73,11 +79,10 @@ function Row({ check, suggestedAlias, onName, onKey, onRecheck }: {
               value={check.name ?? suggestedAlias}
               maxLength={80}
               onChange={(e) => onName(e.target.value)}
-              className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[13.5px] font-normal text-ink"
+              className={`${FIELD} text-[14.5px] font-normal`}
             />
           </label>
         </div>
-        <Took ms={check.ms} />
       </li>
     );
   }
@@ -85,11 +90,10 @@ function Row({ check, suggestedAlias, onName, onKey, onRecheck }: {
     return (
       <li className={shell}>
         <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-2" />
-        <div className="grid min-w-0 gap-0.5">
+        <div className="grid min-w-0 flex-1 gap-0.5">
           {address}
-          <span className="text-[13px] text-ink-2">{detectErrorText(lang, r.code, r.message, r.name)}</span>
+          <span className="text-[14px] text-ink-2">{detectErrorText(lang, r.code, r.message, r.name)}</span>
         </div>
-        <Took ms={check.ms} />
       </li>
     );
   }
@@ -100,7 +104,7 @@ function Row({ check, suggestedAlias, onName, onKey, onRecheck }: {
         <KeyRound aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
         <div className="grid min-w-0 flex-1 gap-1.5">
           {address}
-          <span className="text-[13px] font-semibold text-warn">
+          <span className="text-[14px] font-medium text-warn">
             {check.triedKey ? t.keyInvalid : t.keyRequired}{status ? ` (${status})` : ""}
           </span>
           <div className="flex flex-wrap items-center gap-2">
@@ -111,14 +115,13 @@ function Row({ check, suggestedAlias, onName, onKey, onRecheck }: {
               placeholder={t.apiKeyLabel}
               value={check.key ?? ""}
               onChange={(e) => onKey(e.target.value)}
-              className="min-w-0 flex-[1_1_160px] rounded-lg border border-line bg-surface px-2.5 py-1.5"
+              className={`${FIELD} !w-auto flex-[1_1_160px]`}
             />
-            <Button variant="ghost" icon={RefreshCw} className="px-2.5 py-1.5 text-[13px]" disabled={!check.key?.trim()} onClick={onRecheck}>
+            <Button variant="ghost" icon={RefreshCw} disabled={!check.key?.trim()} onClick={onRecheck}>
               {t.recheckWithKey}
             </Button>
           </div>
         </div>
-        <Took ms={check.ms} />
       </li>
     );
   }
@@ -129,14 +132,13 @@ function Row({ check, suggestedAlias, onName, onKey, onRecheck }: {
         <Plug aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
         <div className="grid min-w-0 flex-1 gap-1.5">
           {address}
-          <span className="text-[13px] font-semibold text-warn">{t.tunnelNeededTitle}</span>
-          <span className="text-[13px] text-ink-2">{t.tunnelNeededBody}</span>
-          <div className="flex items-center gap-2 rounded-lg bg-sunken px-3 py-2">
+          <span className="text-[14px] font-medium text-warn">{t.tunnelNeededTitle}</span>
+          <span className="text-[14px] text-ink-2">{t.tunnelNeededBody}</span>
+          <div className="flex items-center gap-2 rounded-[10px] bg-sunken px-3 py-2">
             <code className="min-w-0 flex-1 break-all font-mono text-[13px] text-ink">{command}</code>
             <CopyButton text={command} label={t.copyCommand} />
           </div>
         </div>
-        <Took ms={check.ms} />
       </li>
     );
   }
@@ -145,14 +147,13 @@ function Row({ check, suggestedAlias, onName, onKey, onRecheck }: {
       <XCircle aria-hidden className="mt-0.5 size-4 shrink-0 text-bad" />
       <div className="grid min-w-0 flex-1 gap-1.5">
         {address}
-        <span className="text-[13px] text-bad">{detectErrorText(lang, r.code, r.message)}</span>
+        <span className="text-[14px] text-bad">{detectErrorText(lang, r.code, r.message)}</span>
         {r.code === "not_ready" && (
-          <Button variant="ghost" icon={RefreshCw} className="w-max px-2.5 py-1.5 text-[13px]" onClick={onRecheck}>
+          <Button variant="ghost" icon={RefreshCw} className="mt-1 w-max" onClick={onRecheck}>
             {t.recheckAddress}
           </Button>
         )}
       </div>
-      <Took ms={check.ms} />
     </li>
   );
 }
@@ -257,7 +258,7 @@ export default function AddEndpointDrawer({ api, existingEndpoints = [], onClose
     >
       <div className="grid content-start gap-4">
         <div className="grid gap-1.5">
-          <label htmlFor="endpoint-urls" className="text-[13.5px] font-semibold">{t.apiUrlLabel}</label>
+          <label htmlFor="endpoint-urls" className="text-[14px] font-medium">{t.apiUrlLabel}</label>
           <input
             id="endpoint-urls"
             ref={field}
@@ -277,7 +278,7 @@ export default function AddEndpointDrawer({ api, existingEndpoints = [], onClose
               }
             }}
             placeholder={t.apiUrlExample}
-            className="w-full min-w-0 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-[13px]"
+            className={`${FIELD} min-h-[42px] font-mono text-[13.5px]`}
           />
         </div>
 

@@ -1,76 +1,75 @@
 @import "tailwindcss";
 
-/* FlexSDS console. Neutrals lean slightly blue; lane colours are the three slots validated with the
-   dataviz palette checker on both themes (light: #2a78d6 #eb6834 #1baf7a, dark: #3987e5 #d95926 #199e70);
-   the baseline endpoint is grey. Status colours are reserved for good / warning / bad. */
+/* FlexSDS console, palette "Biển": white sheets on a pale blue ground, one blue for what can be pressed.
+   lane-1..3 are the endpoint colours in list order and lane-ref is the fourth. Status colours mean good / warning / bad
+   and nothing else. The dark values are their own steps, not an inversion; the browser's setting chooses. */
 :root {
-  --ground: #f3f5f8;
+  --ground: #f4f7fc;
   --surface: #ffffff;
-  --sunken: #f0f3f6;
-  --ink: #16212c;
-  --ink-2: #475563;
-  --ink-3: #6b7987;
-  --line: #dfe4ea;
-  --rail: #0f1a24;
-  --rail-ink: #c5ced8;
-  --rail-active: #1f2f3d;
-  --brand: #c8102e;
-  --focus: #2a78d6;
-  --good: #0a7f0a;
-  --good-tint: #e7f4e7;
-  --warn: #9a5b00;
-  --warn-tint: #fdf2dc;
-  --bad: #b42318;
-  --bad-tint: #fcebea;
-  --lane-ref: #6b7987;
-  --lane-1: #2a78d6;
-  --lane-2: #eb6834;
-  --lane-3: #1baf7a;
-  /* pipeline steps are a sequence: one violet hue, dark to light for Node 1, 2, 3; non-model steps grey */
-  --step-1: #4b3aa0;
-  --step-2: #6d58c8;
-  --step-3: #8f7ad9;
-  --step-io: #9aa6b2;
-  /* Node 1 -> 2 -> 3 of a chain run: one hue, dark to light, far apart (design D17) */
-  --node-1: #2e2276;
-  --node-2: #6b58cf;
-  --node-3: #c9c0f5;
-  --node-1-ink: #ffffff;
-  --node-2-ink: #ffffff;
-  --node-3-ink: #2e2276;
+  --sunken: #edf3fb;
+  --ink: #1b2740;
+  --ink-2: #4d5b75;
+  --ink-3: #616e87;
+  --line: #dbe4f0;
+  --edge: #a9b8cf;
+  --raised: #ffffff;
+  --rail: #e2ecfa;
+  --rail-ink: #34496c;
+  --rail-active: #ffffff;
+  --brand: #1d63c8;
+  --brand-fill: #1d63c8;
+  --brand-hover: #1650a6;
+  --brand-ink: #ffffff;
+  --brand-soft: #e6effc;
+  --good: #17744a;
+  --good-tint: #e2f4ea;
+  --warn: #875000;
+  --warn-tint: #fdf0d8;
+  --bad: #b3261e;
+  --bad-tint: #fbe9e7;
+  --lane-1: #8693aa;
+  --lane-2: #1d63c8;
+  --lane-3: #dd7a1c;
+  --lane-ref: #862c81;
+  --step-1: #7457c8;
+  --shade: 27 39 64;
+  --focus: var(--brand);
+  --step-io: var(--ink-3);
+  --step-2: color-mix(in srgb, var(--step-1) 78%, var(--surface));
+  --step-3: color-mix(in srgb, var(--step-1) 56%, var(--surface));
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ground: #0e141a;
-    --surface: #151d25;
-    --sunken: #1b242e;
-    --ink: #e6ebf0;
-    --ink-2: #b3bdc7;
-    --ink-3: #8b97a3;
-    --line: #27313b;
-    --rail: #0a1016;
-    --rail-active: #18222c;
-    --good: #45c25f;
-    --good-tint: #12261a;
-    --warn: #f0b44f;
-    --warn-tint: #2d2312;
-    --bad: #f2786d;
-    --bad-tint: #2e1716;
-    --lane-ref: #8b97a3;
-    --lane-1: #3987e5;
-    --lane-2: #d95926;
-    --lane-3: #199e70;
-    --step-1: #9d8be3;
-    --step-2: #7d69d0;
-    --step-3: #604db6;
-    --step-io: #5d6976;
-    --node-1: #c9c0f5;
-    --node-2: #8b78e6;
-    --node-3: #4a3a9e;
-    --node-1-ink: #1b1640;
-    --node-2-ink: #1b1640;
-    --node-3-ink: #ffffff;
+    --ground: #0f1724;
+    --surface: #172133;
+    --sunken: #1f2c42;
+    --ink: #e7eef9;
+    --ink-2: #b6c3d8;
+    --ink-3: #8e9cb4;
+    --line: #2a3850;
+    --edge: #485c7e;
+    --raised: #30425f;
+    --rail: #131d2d;
+    --rail-ink: #b3c3dc;
+    --rail-active: #233250;
+    --brand: #7db0f7;
+    --brand-fill: #2f72d6;
+    --brand-hover: #3d80e3;
+    --brand-ink: #ffffff;
+    --brand-soft: #1f3252;
+    --good: #5ecb8d;
+    --good-tint: #163527;
+    --warn: #f0b65a;
+    --warn-tint: #362a14;
+    --bad: #f58f84;
+    --bad-tint: #3a1d1c;
+    --lane-1: #6b7382;
+    --lane-2: #5b9bf2;
+    --lane-3: #e08a35;
+    --lane-ref: #eaa6d4;
+    --step-1: #a48eea;
+    --shade: 0 0 0;
     color-scheme: dark;
   }
 }
@@ -79,14 +78,20 @@
   --color-ground: var(--ground);
   --color-surface: var(--surface);
   --color-sunken: var(--sunken);
+  --color-raised: var(--raised);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-line: var(--line);
+  --color-edge: var(--edge);
   --color-rail: var(--rail);
   --color-rail-ink: var(--rail-ink);
   --color-rail-active: var(--rail-active);
   --color-brand: var(--brand);
+  --color-brand-fill: var(--brand-fill);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-soft: var(--brand-soft);
   --color-good: var(--good);
   --color-good-tint: var(--good-tint);
   --color-warn: var(--warn);
@@ -98,24 +103,25 @@
   --color-lane-2: var(--lane-2);
   --color-lane-3: var(--lane-3);
   --color-step-1: var(--step-1);
-  --color-step-2: var(--step-2);
-  --color-step-3: var(--step-3);
-  --color-step-io: var(--step-io);
   --font-sans: var(--font-sans-vi);
 }
 
-/* Feedback motion: a new line eases in; a checked row flashes its outcome once. */
 @theme {
-  /* Full side bar from here; between md and wide it is a 68px icon rail (design D15). */
+  /* Full side bar from here; between md and wide it is a 68px icon rail. */
   --breakpoint-wide: 68.75rem; /* 1100px */
   --animate-fade-in: fade-in 160ms ease-out;
+  --animate-slide-in: slide-in 200ms cubic-bezier(0.2, 0.8, 0.3, 1);
   --animate-row-good: row-good 1.4s ease-out;
   --animate-row-bad: row-bad 1.4s ease-out;
   --animate-row-info: row-info 1.4s ease-out;
 
   @keyframes fade-in {
-    from { opacity: 0; transform: translateY(2px); }
-    to { opacity: 1; transform: none; }
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes slide-in {
+    from { transform: translateX(24px); opacity: 0; }
+    to { transform: none; opacity: 1; }
   }
   @keyframes row-good {
     from { background-color: var(--good-tint); }
@@ -125,27 +131,69 @@
     from { background-color: var(--bad-tint); }
     to { background-color: transparent; }
   }
-  /* a row that just became (or stopped being) the baseline */
   @keyframes row-info {
-    from { background-color: color-mix(in srgb, var(--focus) 12%, transparent); }
+    from { background-color: var(--brand-soft); }
     to { background-color: transparent; }
   }
 }
 
-body {
-  background: var(--ground);
-  color: var(--ink);
-  font-family: var(--font-sans-vi), "Segoe UI", system-ui, sans-serif;
+@layer base {
+  html {
+    accent-color: var(--brand-fill);
+    scrollbar-color: var(--edge) transparent;
+  }
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-sans-vi), "Segoe UI", system-ui, sans-serif;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--brand) 24%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+  option {
+    background: var(--surface);
+    color: var(--ink);
+  }
 }
 
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-  border-radius: 6px;
+@layer components {
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* What the model read off an invoice is shown as a sheet of till paper: the bottom edge is torn. */
+  .paper {
+    filter: drop-shadow(0 0 1px rgb(var(--shade) / 0.3)) drop-shadow(0 6px 14px rgb(var(--shade) / 0.07));
+  }
+  .paper > .sheet {
+    --tooth: 8px;
+    background: var(--surface);
+    border-radius: 16px 16px 0 0;
+    padding-bottom: calc(var(--tooth) + 14px);
+    mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(var(--tooth) * 2) 100%;
+  }
+  .perforation {
+    border-top: 2px dashed var(--line);
+  }
+
+  /* The photo while OCR reads it. */
+  .scan {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(transparent, color-mix(in srgb, var(--brand-fill) 46%, transparent)) no-repeat 0 0 / 100% 90px;
+    animation: scan 1.5s linear infinite;
+  }
 }
 
-.num {
-  font-variant-numeric: tabular-nums;
+@keyframes scan {
+  from { background-position: 0 -90px; }
+  to { background-position: 0 calc(100% + 90px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

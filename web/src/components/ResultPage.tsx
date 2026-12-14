@@ -9,11 +9,14 @@ import {
   Button,
   Dot,
   EndpointChips,
+  H2,
   NeedEndpoint,
   Notice,
+  PANEL,
   PageHead,
   Pill,
   ReferencePicker,
+  SEG,
   Spinner,
   baseModel,
   cx,
@@ -21,6 +24,7 @@ import {
   endpointColors,
   runColors,
   secondsSince,
+  segItem,
   useNow,
 } from "@/components/ui";
 import { isRefusal, type Api, type BenchCell, type BenchConfig, type BenchRun, type Endpoint, type SpeedResult } from "@/lib/api";
@@ -67,14 +71,15 @@ function compared(metric: MetricKey, ratio: number, lang: Lang, t: Dict): string
 
 const ratioOf = (metric: MetricKey, base: number, mine: number) => (METRIC_META[metric].lower ? base / mine : mine / base);
 
-function Segmented<T extends string>({ label, value, options, onChange }: {
+function Segmented<T extends string>({ label, value, options, onChange, fill }: {
   label: string;
   value: T;
   options: [T, ReactNode][];
   onChange: (value: T) => void;
+  fill?: boolean; // takes the whole line on a phone
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full flex-wrap rounded-full border border-line bg-sunken p-0.5">
+    <div role="radiogroup" aria-label={label} className={cx(SEG, fill && "max-sm:flex max-sm:w-full max-sm:[&>button]:grow")}>
       {options.map(([key, text]) => (
         <button
           key={key}
@@ -82,7 +87,7 @@ function Segmented<T extends string>({ label, value, options, onChange }: {
           role="radio"
           aria-checked={value === key}
           onClick={() => onChange(key)}
-          className={cx("rounded-full px-3 py-0.5 text-[13px]", value === key ? "bg-surface font-semibold text-ink shadow-sm" : "text-ink-2")}
+          className={segItem(value === key)}
         >
           {text}
         </button>
@@ -111,9 +116,9 @@ function SpeedLive({ result, colors: known }: { result: SpeedResult; colors: Rec
   const fmt = (v: number) => m.format(v, lang);
 
   return (
-    <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line">
-        <div role="tablist" aria-label={t.metricTabsAria} className="grid w-full grid-cols-2 gap-1 sm:flex sm:w-auto sm:flex-wrap">
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+        <div role="tablist" aria-label={t.metricTabsAria} className="grid grid-cols-2 gap-0.5 rounded-[10px] bg-sunken p-[3px] max-sm:w-full sm:flex sm:flex-wrap">
           {(Object.keys(METRIC_META) as MetricKey[]).map((k) => (
             <button
               key={k}
@@ -121,49 +126,48 @@ function SpeedLive({ result, colors: known }: { result: SpeedResult; colors: Rec
               role="tab"
               aria-selected={k === metric}
               onClick={() => setMetric(k)}
-              className={cx("-mb-px border-b-2 px-3 py-2 text-[13.5px]", k === metric ? "border-ink font-semibold text-ink" : "border-transparent text-ink-2 hover:text-ink")}
+              className={segItem(k === metric)}
             >
               {t.metricLabels[k]}
             </button>
           ))}
         </div>
         {referenceId && (
-          <div className="pb-1.5">
-            <ReferencePicker
-              options={rawIds.map((id) => ({ id, name: names[id] }))}
-              value={referenceId}
-              onChange={setRefChoice}
-              colors={colors}
-            />
-          </div>
+          <ReferencePicker
+            options={rawIds.map((id) => ({ id, name: names[id] }))}
+            value={referenceId}
+            onChange={setRefChoice}
+            colors={colors}
+          />
         )}
       </div>
 
       {result.loads.length <= 3 ? (
-        <div className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
+        <div className="grid gap-x-9 gap-y-6 [grid-template-columns:repeat(auto-fit,minmax(min(100%,272px),1fr))]">
           {result.loads.map((load) => {
             const max = Math.max(1, ...ids.map((id) => value(id, load) ?? 0));
             const base = referenceId ? value(referenceId, load) : null;
             return (
-              <div key={load} role="group" aria-label={t.concurrencyGroup(load)} className="grid content-start gap-2.5 rounded-xl border border-line px-3.5 py-3">
-                <h4 className="text-[13px] font-semibold text-ink-2">{t.concurrencyGroup(load)}</h4>
+              <div key={load} role="group" aria-label={t.concurrencyGroup(load)} className="grid content-start gap-3">
+                <h4 className="border-b border-line pb-1.5 text-[15px] font-semibold">{t.concurrencyGroup(load)}</h4>
                 {ids.map((id) => {
                   const v = value(id, load);
                   const ratio = v !== null && base ? ratioOf(metric, base, v) : null;
                   return (
-                    <div key={id} className="grid grid-cols-[minmax(0,8.5em)_minmax(0,1fr)_auto] items-center gap-2.5 text-[13px]">
-                      <span className="flex min-w-0 items-center gap-1.5 font-semibold" title={names[id]}>
+                    <div key={id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 text-[14px]">
+                      <span className="flex min-w-0 items-center gap-2 font-medium" title={names[id]}>
                         <Dot color={colors[id] ?? "var(--ink-2)"} />
                         <span className="min-w-0 leading-tight [overflow-wrap:anywhere]">{names[id]}</span>
                       </span>
-                      <span className="h-3.5 overflow-hidden rounded bg-sunken">
-                        <span className="block h-full rounded" style={{ width: `${v === null ? 0 : Math.max(2, (v / max) * 100)}%`, background: colors[id] ?? "var(--ink-2)" }} />
-                      </span>
-                      <span className="grid min-w-[7.5em] justify-items-end leading-tight">
-                        <b className="num">{v === null ? "—" : fmt(v)}</b>
+                      <span className="flex items-baseline justify-end gap-2.5">
+                        {/* read as value, then comparison; shown with the values in one column on the right */}
+                        <b className="num order-last whitespace-nowrap text-[15px]">{v === null ? "—" : fmt(v)}</b>
                         {id !== referenceId && ratio !== null && (
-                          <small className={cx("whitespace-nowrap text-[11.5px] font-semibold", ratio >= 1 ? "text-good" : "text-bad")}>{compared(metric, ratio, lang, t)}</small>
+                          <small className={cx("whitespace-nowrap text-[13px] font-medium", ratio >= 1 ? "text-good" : "text-bad")}>{compared(metric, ratio, lang, t)}</small>
                         )}
+                      </span>
+                      <span className="col-span-2 h-3 overflow-hidden rounded-[3px] bg-sunken">
+                        <span className="block h-full rounded-r-[3px]" style={{ width: `${v === null ? 0 : Math.max(2, (v / max) * 100)}%`, background: colors[id] ?? "var(--ink-2)" }} />
                       </span>
                     </div>
                   );
@@ -173,7 +177,7 @@ function SpeedLive({ result, colors: known }: { result: SpeedResult; colors: Rec
           })}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-line px-3.5 py-3">
+        <div className="overflow-x-auto">
           <LineChart
             label={t.metricLabels[metric]}
             loads={result.loads}
@@ -188,16 +192,16 @@ function SpeedLive({ result, colors: known }: { result: SpeedResult; colors: Rec
         </div>
       )}
 
-      <details className="group rounded-lg border border-line">
-        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[13px] font-semibold text-ink-2 [&::-webkit-details-marker]:hidden">
-          <ChevronRight aria-hidden className="size-3.5 transition-transform group-open:rotate-90" />{t.fullTableToggle}
+      <details className="group border-t border-line pt-2">
+        <summary className="flex min-h-[34px] cursor-pointer list-none items-center gap-2 text-[14px] font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+          <ChevronRight aria-hidden className="size-4 transition-transform group-open:rotate-90" />{t.fullTableToggle}
         </summary>
-        <div className="overflow-x-auto border-t border-line">
-          <table className="w-full min-w-[720px] text-left text-[13.5px]" aria-label={t.fullTableAria}>
-            <thead className="bg-sunken text-ink-3">
+        <div className="mt-1.5 overflow-x-auto rounded-[10px] border border-line">
+          <table className="w-full min-w-[720px] text-left text-[14px]" aria-label={t.fullTableAria}>
+            <thead className="bg-sunken text-[13px] text-ink-2">
               <tr>
                 {[t.colEndpoint, t.colConcurrency, "TTFT p50", "TPOT p50", t.colLatencyP50, t.colThroughput, t.colSuccess].map((h, i) => (
-                  <th key={h} className={cx("px-3 py-2 font-semibold", i > 0 && "text-right")}>{h}</th>
+                  <th key={h} className={cx("whitespace-nowrap px-3 py-2 font-medium", i > 0 && "text-right")}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -226,8 +230,8 @@ function SpeedOfficial({ workload }: { workload: Workload }) {
   const [gpu, setGpu] = useState<OfficialGpu>("A10");
   return (
     <div className="grid gap-4">
-      <span className="flex flex-wrap items-center gap-2">
-        <span className="text-[13px] text-ink-3">GPU</span>
+      <span className="flex flex-wrap items-center gap-2.5">
+        <span className="text-[14px] font-medium text-ink-2">GPU</span>
         <Segmented label={t.officialGpuAria} value={gpu} onChange={setGpu} options={OFFICIAL_GPUS.map((g) => [g, g])} />
       </span>
       <SpeedLive result={officialRun(gpu, workload)} colors={OFFICIAL_COLORS} />
@@ -332,14 +336,14 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
     const pct = total ? Math.round((100 * done) / total) : 0;
     body = (
       <div className="grid gap-2.5">
-        <p className="flex items-center gap-2 text-[14px] text-ink-2">
-          <Spinner />
+        <p className="flex items-center gap-2 text-[15px] font-medium">
+          <Spinner className="text-brand" />
           {t.workloadNames[(c.workload ?? "W1") as Workload]}
         </p>
-        <div role="progressbar" aria-label={t.progressAria} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-2.5 overflow-hidden rounded-full bg-sunken">
-          <div className="h-full rounded-full bg-ink transition-[width]" style={{ width: `${Math.max(pct, 3)}%` }} />
+        <div role="progressbar" aria-label={t.progressAria} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-3 overflow-hidden rounded-[4px] bg-sunken">
+          <div className="h-full rounded-r-[4px] bg-brand-fill transition-[width]" style={{ width: `${Math.max(pct, 3)}%` }} />
         </div>
-        <p className="num flex flex-wrap gap-x-4 text-[13.5px] text-ink-2">
+        <p className="num flex flex-wrap gap-x-5 text-[14px] text-ink-2">
           <span>{total ? <><b className="text-ink">{done}/{total}</b> {t.requestsUnit}</> : t.preparing}</span>
           <span>{t.elapsedLabel}: <b className="text-ink">{secondsSince(Date.parse(current.created_at), now)} s</b></span>
         </p>
@@ -356,9 +360,9 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
     }
   } else {
     body = (
-      <div className="grid justify-items-center gap-2 rounded-xl border border-dashed border-line px-4 py-9 text-ink-3">
-        <Gauge aria-hidden className="size-7" strokeWidth={1.6} />
-        <b className="text-ink-2">{t.notMeasured}</b>
+      <div className="grid justify-items-center gap-2.5 px-4 py-10">
+        <span className="grid size-14 place-items-center rounded-full bg-brand-soft"><Gauge aria-hidden className="size-7 text-brand" strokeWidth={1.8} /></span>
+        <b className="text-[16px]">{t.notMeasured}</b>
       </div>
     );
   }
@@ -372,38 +376,38 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
     <>
       <PageHead title={t.pageResult} />
 
-      <section aria-label={t.configAria} className="grid gap-2.5 rounded-xl border border-line bg-surface p-[18px]">
+      <section aria-label={t.configAria} className={cx(PANEL, "grid gap-3.5 p-5 max-sm:p-4")}>
         <form
           onSubmit={(event) => {
             event.preventDefault();
             void start();
           }}
-          className="grid gap-3 rounded-xl border border-line bg-surface px-4 py-3"
+          className="grid gap-4"
         >
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="text-[13px] text-ink-3">{t.workloadLabel}</span>
+          <div className="flex flex-wrap gap-x-9 gap-y-3.5">
+            <span className="grid content-start justify-items-start gap-1.5">
+              <span className="text-[14px] font-medium text-ink-2">{t.workloadLabel}</span>
               <Segmented label={t.workloadLabel} value={workload} onChange={setWorkload} options={(Object.keys(t.workloadNames) as Workload[]).map((w) => [w, t.workloadNames[w]])} />
             </span>
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="text-[13px] text-ink-3">{t.presetLabel}</span>
+            <span className="grid content-start justify-items-start gap-1.5">
+              <span className="text-[14px] font-medium text-ink-2">{t.presetLabel}</span>
               <Segmented label={t.presetAria} value={preset} onChange={setPreset} options={[["quick", t.presetQuick], ["full", t.presetFull]]} />
             </span>
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="text-[13px] text-ink-3">{t.colConcurrency}</span>
-              <span aria-label={t.levelsAria} className="inline-flex flex-wrap gap-1">
-                {LEVELS[preset].map((level) => <b key={level} className="num min-w-7 rounded-md border border-line bg-sunken px-1.5 text-center text-[12.5px] font-semibold">{level}</b>)}
+            <span className="grid content-start justify-items-start gap-1.5">
+              <span className="text-[14px] font-medium text-ink-2">{t.colConcurrency}</span>
+              <span aria-label={t.levelsAria} className="inline-flex min-h-9 flex-wrap items-center gap-1.5">
+                {LEVELS[preset].map((level) => <b key={level} className="num min-w-8 rounded-[7px] bg-sunken px-2 text-center text-[14px] font-semibold leading-7">{level}</b>)}
               </span>
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-            <span className="text-[13px] text-ink-3">{t.selectLlm}</span>
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+            <span className="-mb-1.5 w-full text-[14px] font-medium text-ink-2">{t.selectLlm}</span>
             <EndpointChips
               endpoints={endpoints}
               selected={selected}
               onToggle={(id) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(-6)))}
             />
-            <Button type="submit" icon={Play} loading={running} disabled={running || ids.length === 0} className="ml-auto">
+            <Button type="submit" icon={Play} loading={running} disabled={running || ids.length === 0} className="ml-auto min-w-[132px] max-sm:w-full">
               {running ? t.measuringBtn : t.startBench}
             </Button>
           </div>
@@ -412,44 +416,46 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
         {error && <Notice tone="bad">{error}</Notice>}
       </section>
 
-      <section aria-label={t.resultsHeading} className="grid gap-4 rounded-xl border border-line bg-surface p-[18px]">
+      <section aria-label={t.resultsHeading} className={cx(PANEL, "grid gap-4 p-5 max-sm:p-4")}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h2 className="text-[15px] font-bold">{running ? t.runningHeading : t.resultsHeading}</h2>
+          <h2 className={H2}>{running ? t.runningHeading : t.resultsHeading}</h2>
           {!running && (
-            <span className="ml-auto">
-              <Segmented label={t.viewAria} value={official ? "official" : "live"} onChange={(v) => setOfficial(v === "official")} options={speedViews} />
+            <span className="ml-auto max-sm:w-full">
+              <Segmented fill label={t.viewAria} value={official ? "official" : "live"} onChange={(v) => setOfficial(v === "official")} options={speedViews} />
             </span>
           )}
         </div>
         {body}
       </section>
 
-      <section aria-label={t.historyTitle} className="overflow-hidden rounded-xl border border-line bg-surface">
-        <h2 className="border-b border-line px-[18px] py-3.5 text-[15px] font-bold">{t.historyTitle}</h2>
+      <section aria-label={t.historyTitle} className={cx(PANEL, "overflow-hidden")}>
+        <h2 className={cx(H2, "px-5 pb-2 pt-4")}>{t.historyTitle}</h2>
         {runs.length === 0 ? (
-          <p className="px-[18px] py-3.5 text-[13px] text-ink-3">{t.historyEmpty}</p>
+          <p className="px-5 pb-5 text-ink-3">{t.historyEmpty}</p>
         ) : (
-          <ul className="divide-y divide-line">
+          <ul className="divide-y divide-line border-t border-line">
             {runs.map((r) => (
               <li key={r.run_id}>
                 <button
                   type="button"
                   onClick={() => { setShownId(r.run_id); setOfficial(false); }}
                   aria-current={!official && shown?.run_id === r.run_id}
-                  className={cx("grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 px-[18px] py-2.5 text-left hover:bg-sunken sm:grid-cols-[auto_minmax(0,1fr)_auto]", !official && shown?.run_id === r.run_id && "bg-sunken")}
+                  className={cx("grid w-full grid-cols-[92px_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 px-5 py-3 text-left hover:bg-brand-soft sm:grid-cols-[92px_minmax(0,1fr)_auto]", !official && shown?.run_id === r.run_id && "bg-brand-soft")}
                 >
-                  <Pill tone={r.status === "done" ? "good" : r.status === "failed" ? "bad" : r.status === "interrupted" ? "warn" : "idle"}>
-                    {t.runStatusLabels[r.status] ?? r.status}
-                  </Pill>
+                  <span>
+                    <Pill tone={r.status === "done" ? "good" : r.status === "failed" ? "bad" : r.status === "interrupted" ? "warn" : "idle"}>
+                      {t.runStatusLabels[r.status] ?? r.status}
+                    </Pill>
+                  </span>
                   <span className="min-w-0">
                     <b className="block font-semibold">
                       {t.workloadNames[(r.config.workload ?? "W1") as Workload]} · C={(r.config.loads ?? []).join(", ")}
                     </b>
-                    <small className="text-[12.5px] text-ink-3">
+                    <small className="text-[13.5px] text-ink-2">
                       {r.config.endpoint_ids.length} {t.endpointsUnit}{r.progress.total ? ` · ${r.progress.total} ${t.requestsUnit}` : ""}
                     </small>
                   </span>
-                  <span className="col-start-2 text-[12.5px] text-ink-3 sm:col-start-auto">{when(r.created_at)}</span>
+                  <span className="num col-start-2 text-[14px] text-ink-2 sm:col-start-auto">{when(r.created_at)}</span>
                 </button>
               </li>
             ))}

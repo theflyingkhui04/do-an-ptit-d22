@@ -1,21 +1,24 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import type { InvoicePayload } from "@/lib/api";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
+// A saved invoice, laid out the way a till receipt is read: the shop on top, what was bought, then the sums.
 export default function InvoiceDetail({ invoice }: { invoice: InvoicePayload }) {
   const { lang, t } = useI18n();
-  const fields: [keyof InvoicePayload, string, string][] = [
-    ["seller", "name", t.invSeller],
-    ["seller", "address", t.invAddress],
-    ["seller", "phone", t.invPhone],
-    ["seller", "tax_code", t.invTaxCode],
-    ["buyer", "name", t.invBuyer],
-    ["invoice", "invoice_number", t.invNumber],
-    ["invoice", "issued_date", t.invDate],
-    ["invoice", "issued_time", t.invTime],
-    ["invoice", "payment_method", t.invPayment],
+  const part = (name: keyof InvoicePayload) => invoice[name] as Record<string, string | null> | undefined;
+  const field = (section: keyof InvoicePayload, key: string) => part(section)?.[key] ?? null;
+  const facts: [string, string | null][] = [
+    [t.invNumber, field("invoice", "invoice_number")],
+    [t.invDate, field("invoice", "issued_date")],
+    [t.invTime, field("invoice", "issued_time")],
+    [t.invPayment, field("invoice", "payment_method")],
+    [t.invBuyer, field("buyer", "name")],
+    [t.invPhone, field("seller", "phone")],
+    [t.invTaxCode, field("seller", "tax_code")],
   ];
   const totals: [string, string][] = [
     ["subtotal", t.invSubtotal],
@@ -23,67 +26,71 @@ export default function InvoiceDetail({ invoice }: { invoice: InvoicePayload }) 
     ["vat_amount", t.invVat],
     ["total_amount", t.invTotal],
   ];
-  const part = (name: keyof InvoicePayload) => invoice[name] as Record<string, unknown> | undefined;
+  const line = (label: string, value: ReactNode, strong = false) => (
+    <div key={label} className={strong ? "flex items-baseline justify-between gap-4 pt-1 text-[18px] font-bold" : "flex items-baseline justify-between gap-4"}>
+      <dt className={strong ? "" : "shrink-0 text-ink-2"}>{label}</dt>
+      <dd className="num m-0 min-w-0 text-right [overflow-wrap:anywhere]">{value}</dd>
+    </div>
+  );
   return (
-    <div className="grid gap-5" aria-label={t.invoiceDataAria}>
-      <dl className="grid gap-x-8 gap-y-1.5 text-[13.5px] sm:grid-cols-2">
-        {fields.map(([section, key, label]) => (
-          <div key={`${section}.${key}`} className="flex min-w-0 gap-3">
-            <dt className="w-32 shrink-0 text-ink-3">{label}</dt>
-            <dd className="min-w-0 break-words">{(part(section)?.[key] as string | null) ?? "—"}</dd>
-          </div>
-        ))}
-        {totals.map(([key, label]) => (
-          <div key={key} className="flex gap-3">
-            <dt className="w-32 shrink-0 text-ink-3">{label}</dt>
-            <dd className="num font-semibold">{formatMoney(invoice.totals[key]?.value, invoice.totals[key]?.currency, lang)}</dd>
-          </div>
-        ))}
-      </dl>
+    <div className="grid gap-4 text-[14.5px]" aria-label={t.invoiceDataAria}>
+      <div className="grid justify-items-center gap-0.5 text-center">
+        <b className="text-[20px] leading-tight">
+          <span className="sr-only">{t.invSeller} </span>
+          {field("seller", "name") ?? "—"}
+        </b>
+        <span className="text-ink-2">
+          <span className="sr-only">{t.invAddress} </span>
+          {field("seller", "address") ?? "—"}
+        </span>
+      </div>
+      <dl className="perforation m-0 grid gap-1 pt-3.5">{facts.map(([label, value]) => line(label, value ?? "—"))}</dl>
 
-      <div className="grid gap-2">
-        <h3 className="text-[14px] font-semibold">{t.invItemsTitle(invoice.items.length)}</h3>
+      <div className="perforation grid gap-1.5 pt-3.5">
+        <h3 className="font-semibold">{t.invItemsTitle(invoice.items.length)}</h3>
         {invoice.items.length === 0 ? (
           <p className="text-ink-3">{t.invNoItems}</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[600px] text-left text-[13.5px]" aria-label={t.invItemsTableAria}>
-              <thead className="text-ink-3">
-                <tr className="border-b border-line">
-                  <th className="py-1.5 pr-3 font-semibold">#</th>
-                  <th className="py-1.5 pr-3 font-semibold">{t.invItemCol}</th>
-                  <th className="py-1.5 pr-3 text-right font-semibold">{t.invQtyCol}</th>
-                  <th className="py-1.5 pr-3 text-right font-semibold">{t.invUnitPriceCol}</th>
-                  <th className="py-1.5 pr-3 text-right font-semibold">{t.invLineTotalCol}</th>
+          <table className="w-full text-left text-[14px]" aria-label={t.invItemsTableAria}>
+            <thead className="text-[13px] text-ink-2">
+              <tr>
+                <th className="w-6 py-1 pr-2 font-medium">#</th>
+                <th className="py-1 pr-2 font-medium">{t.invItemCol}</th>
+                <th className="py-1 pr-2 text-right font-medium">{t.invQtyCol}</th>
+                <th className="py-1 pr-2 text-right font-medium">{t.invUnitPriceCol}</th>
+                <th className="py-1 text-right font-medium">{t.invLineTotalCol}</th>
+              </tr>
+            </thead>
+            <tbody className="num">
+              {invoice.items.map((item, index) => (
+                <tr key={`${item.line_number}-${index}`} className="align-top">
+                  <td className="py-1 pr-2 text-ink-3">{item.line_number}</td>
+                  <td className="py-1 pr-2 [overflow-wrap:anywhere]">{item.description ?? "—"}</td>
+                  <td className="py-1 pr-2 text-right">{formatNumber(item.quantity?.value, lang)}</td>
+                  <td className="py-1 pr-2 text-right">{formatNumber(item.unit_price?.value, lang)}</td>
+                  <td className="py-1 text-right font-medium">{formatNumber(item.line_total?.value, lang)}</td>
                 </tr>
-              </thead>
-              <tbody className="num">
-                {invoice.items.map((item, index) => (
-                  <tr key={`${item.line_number}-${index}`} className="border-b border-line last:border-0">
-                    <td className="py-1.5 pr-3 text-ink-3">{item.line_number}</td>
-                    <td className="py-1.5 pr-3">{item.description ?? "—"}</td>
-                    <td className="py-1.5 pr-3 text-right">{formatNumber(item.quantity?.value, lang)}</td>
-                    <td className="py-1.5 pr-3 text-right">{formatMoney(item.unit_price?.value, item.unit_price?.currency, lang)}</td>
-                    <td className="py-1.5 pr-3 text-right">{formatMoney(item.line_total?.value, item.line_total?.currency, lang)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
         )}
       </div>
 
+      <dl className="perforation m-0 grid gap-1 pt-3.5">
+        {totals.map(([key, label]) => line(label, formatMoney(invoice.totals[key]?.value, invoice.totals[key]?.currency, lang), key === "total_amount"))}
+      </dl>
+
       {invoice.taxes.length > 0 && (
-        <div className="grid gap-1">
-          <h3 className="text-[14px] font-semibold">{t.invTaxesTitle(invoice.taxes.length)}</h3>
-          <ul className="num text-[13.5px]">
+        <div className="perforation grid gap-1 pt-3.5">
+          <h3 className="font-semibold">{t.invTaxesTitle(invoice.taxes.length)}</h3>
+          <dl className="m-0 grid gap-1">
             {invoice.taxes.map((tax, index) => (
-              <li key={index}>
-                {tax.tax_name ?? t.invTaxDefault} {tax.tax_rate !== null ? `${formatNumber(tax.tax_rate, lang)}%` : ""}:{" "}
-                {formatMoney(tax.tax_amount?.value, tax.tax_amount?.currency, lang)}
-              </li>
+              <div key={index} className="flex items-baseline justify-between gap-4">
+                <dt className="text-ink-2">{tax.tax_name ?? t.invTaxDefault} {tax.tax_rate !== null ? `${formatNumber(tax.tax_rate, lang)}%` : ""}</dt>
+                <dd className="num m-0">{formatMoney(tax.tax_amount?.value, tax.tax_amount?.currency, lang)}</dd>
+              </div>
             ))}
-          </ul>
+          </dl>
         </div>
       )}
     </div>
