@@ -118,6 +118,59 @@ def test_warm_up_requests_are_sent_once_per_endpoint_before_the_first_load_and_a
     assert [c["n"] for c in run["result"]["cells"]] == [2, 2, 2, 2]
 
 
+def _observed_run(store, observe):
+    """Run 2 warm-up requests, then 3 requests for 1 user and 3 for 2 users; ``observe(bench)`` is called while the
+    endpoint answers each of them, as the page does when it asks for the progress."""
+    seen: list = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": []})
+        seen.append(observe(bench))
+        return httpx.Response(200, content=sse(5), headers={"content-type": "text/event-stream"})
+
+    bench = BenchService(store, Registry([{**endpoint("ep_a", "a"), "model_id": "model-a"}]),
+                         spawn=lambda target, args: target(*args), new_id=lambda: "bn_000000000001",
+                         async_client=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    run = bench.get(bench.start({"kind": "speed", "endpoint_ids": ["ep_a"], "workload": "W2", "loads": [1, 2],
+                                 "requests": 3, "repeats": 1, "warmup": 2}))
+    assert run["status"] == "done", run["error"]
+    return seen, run
+
+
+def test_progress_counts_each_finished_request_once_the_warm_up_is_over():
+    # a level takes minutes: counting only finished levels leaves the page on "Đang khởi tạo…" while it measures
+    seen, run = _observed_run(FakeStore(), lambda bench: bench.get("bn_000000000001")["progress"])
+    assert seen[:2] == [{"done": 0, "total": 0}] * 2  # warm-up
+    assert seen[2:5] == [{"done": 0, "total": 6}, {"done": 1, "total": 6}, {"done": 2, "total": 6}]  # one user
+    assert [p["done"] for p in seen[5:]] == sorted(p["done"] for p in seen[5:]) and seen[5]["done"] == 3  # two users
+    assert run["progress"] == {"done": 6, "total": 6}
+
+
+def test_history_tells_the_same_progress_as_the_run_and_leaves_old_runs_alone():
+    store = FakeStore()
+    store.create_bench("bn_00000000000a", "speed", {"loads": [1]})
+    store.update_bench("bn_00000000000a", "done", progress={"done": 32, "total": 32})
+    seen, _ = _observed_run(store, lambda bench: {r["run_id"]: r["progress"] for r in bench.list()})
+    assert [rows["bn_000000000001"] for rows in seen[2:5]] == [{"done": n, "total": 6} for n in (0, 1, 2)]
+    assert all(rows["bn_00000000000a"] == {"done": 32, "total": 32} for rows in seen)
+
+
+def test_counting_requests_does_not_write_to_the_database():
+    # a write blocks the loop that is timing the other requests, so it stays between the levels
+    store, written = FakeStore(), []
+    update = store.update_bench
+
+    def record(run_id, status, **fields):
+        written.append((status, fields.get("progress")))
+        update(run_id, status, **fields)
+
+    store.update_bench = record
+    _observed_run(store, lambda bench: None)
+    assert written == [("running", {"done": 0, "total": 0}), ("running", {"done": 3, "total": 6}),
+                       ("running", {"done": 6, "total": 6}), ("done", {"done": 6, "total": 6})]
+
+
 def test_route_passes_the_warm_up_count_and_bounds_it():
     class Recorder:
         def __init__(self) -> None:

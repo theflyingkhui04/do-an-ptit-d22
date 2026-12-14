@@ -128,6 +128,7 @@ class BenchService:
         self._redact = redact
         self._lock = threading.Lock()
         self._active: str | None = None
+        self._counting: tuple[str | None, dict[str, int]] = (None, {})  # the run being measured, its request counter
 
     def start(self, config: dict[str, Any]) -> str:
         with self._lock:
@@ -140,10 +141,16 @@ class BenchService:
         return run_id
 
     def get(self, run_id: str) -> dict[str, Any] | None:
-        return self.store.get_bench(run_id)
+        row = self.store.get_bench(run_id)
+        return None if row is None else self._up_to_date(row)
 
     def list(self) -> list[dict[str, Any]]:
-        return self.store.list_bench()
+        return [self._up_to_date(row) for row in self.store.list_bench()]
+
+    def _up_to_date(self, row: dict[str, Any]) -> dict[str, Any]:
+        """The row with the requests finished so far; the stored number only moves when a level ends."""
+        run_id, progress = self._counting
+        return {**row, "progress": dict(progress)} if row["run_id"] == run_id else row
 
     def _execute(self, run_id: str, config: dict[str, Any]) -> None:
         try:
@@ -212,6 +219,7 @@ class BenchService:
                 await asyncio.gather(*(self._wake(client, c) for c in connections))
                 await asyncio.gather(*(measure_one(client, c, request, self._clock)
                                        for c in connections for request in requests[:warmup]))
+                self._counting = (run_id, progress)  # in memory: a write per request would hold up the ones being timed
                 for load in loads:
                     for _ in range(config["repeats"]):
                         outcomes = await asyncio.gather(*(one_endpoint(client, c, load) for c in connections))
