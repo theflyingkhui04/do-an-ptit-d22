@@ -344,6 +344,11 @@ export class ApiError extends Error {
   }
 }
 
+// The server answered and refused (4xx): asking again gives the same answer. Anything else is worth asking again:
+// no network (status 0), a 5xx, or the host's own error page while the API restarts, which the browser reports as a
+// network failure because that page carries no CORS headers.
+export const isRefusal = (exc: unknown): boolean => exc instanceof ApiError && exc.status >= 400 && exc.status < 500;
+
 const KEY_STORAGE = "ptit-demo-key";
 
 export function readKey(): string | null {

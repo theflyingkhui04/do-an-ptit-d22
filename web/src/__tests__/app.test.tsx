@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import Console from "@/components/Console";
 import { ApiError, createApi, type Api, type BenchRun, type DetectResult, type Endpoint, type Job, type QuestionResult, type ReportData, type ReportResult, type SpeedResult } from "@/lib/api";
@@ -585,6 +585,48 @@ describe("node 1", () => {
     expect(screen.queryByRole("table", { name: /So sánh với/ })).toBeNull();
   });
 
+  // The real client on a scripted network: the page is tested against the errors the client really throws.
+  describe("when the server cannot be reached", () => {
+    const answer = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status });
+    const offline = () => {
+      throw new TypeError("Failed to fetch"); // a browser without a network, or a host error page without CORS headers
+    };
+    const running = answer({ ...doneJob(), status: "node1", invoice_id: null, result: {} });
+    const net = { reply: running as () => Response };
+    const overNetwork = (reply: () => Response) => {
+      net.reply = reply;
+      vi.stubGlobal("fetch", vi.fn(async () => net.reply()));
+      return vi.fn(createApi("https://api.example", () => "good-key-123").job);
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("says it is reconnecting and shows the result once the network is back", async () => {
+      await runNode1(overNetwork(running));
+      await screen.findByRole("list", { name: "Tiến trình xử lý" });
+      net.reply = offline;
+      expect(await screen.findByText(/^Đang kết nối lại máy chủ/)).toBeInTheDocument();
+      net.reply = answer(doneJob());
+      expect(await screen.findByText("Đã lưu từ adaptive")).toBeInTheDocument();
+      expect(screen.queryByText(/kết nối/)).toBeNull();
+    });
+
+    it("says it is reconnecting also before the first answer about the job", async () => {
+      await runNode1(overNetwork(offline));
+      expect(await screen.findByText(/^Đang kết nối lại máy chủ/)).toBeInTheDocument();
+      expect(screen.queryByText("Đang tải ảnh lên máy chủ…")).toBeNull();
+      net.reply = answer(doneJob());
+      expect(await screen.findByText("Đã lưu từ adaptive")).toBeInTheDocument();
+    });
+
+    it("stops when the server answers that it does not know the job", async () => {
+      const job = overNetwork(answer({ detail: "Không tìm thấy job" }, 404));
+      await runNode1(job);
+      expect(await screen.findByText("Không tìm thấy job")).toBeInTheDocument();
+      expect(job).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Bắt đầu" })).toBeEnabled();
+    });
+  });
+
   it("flags silent endpoints without showing informal 'Sống' status", async () => {
     const running: Job = {
       ...doneJob(), status: "node1", invoice_id: null, server_time: 200,
@@ -846,6 +888,27 @@ describe("benchmark page", () => {
     expect([...levels.children].map((x) => x.textContent)).toEqual(["1", "2", "4", "8", "16", "32"]);
     await user.click(screen.getByRole("button", { name: "Bắt đầu đo" }));
     expect(api.startBench).toHaveBeenCalledWith({ kind: "speed", endpoint_ids: [BASE, FAST], workload: "W1", loads: [1, 2, 4, 8, 16, 32], requests: 8, repeats: 1, warmup: 3 });
+  });
+
+  it("keeps following a run while the server cannot be reached, and says so", async () => {
+    const running: BenchRun = { ...speedRun(), status: "running", progress: { done: 8, total: 32 }, result: {} };
+    const net = { reply: () => running };
+    const benches = vi.fn().mockResolvedValueOnce({ runs: [] }).mockResolvedValue({ runs: [speedRun()] });
+    open("result", fakeApi({ bench: vi.fn(async () => net.reply()), benches }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Bắt đầu đo" }));
+    expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
+
+    net.reply = () => {
+      throw new ApiError(0, "Không kết nối được máy chủ");
+    };
+    expect(await screen.findByText(/^Đang kết nối lại máy chủ/)).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
+
+    net.reply = () => speedRun();
+    expect(await screen.findByRole("group", { name: "Concurrency 8" })).toBeInTheDocument();
+    expect(screen.queryByText(/kết nối/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Bắt đầu đo" })).toBeEnabled();
   });
 
   it("counts every request of a saved run in the history", async () => {

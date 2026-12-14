@@ -28,6 +28,7 @@ import {
 import {
   ApiError,
   FINAL_JOB_STATUSES,
+  isRefusal,
   type Api,
   type Endpoint,
   type InvoiceDetail as Detail,
@@ -314,7 +315,7 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
         try {
           current = await api.job(jobId);
         } catch (exc) {
-          if (exc instanceof ApiError && exc.status < 500) throw exc;
+          if (isRefusal(exc)) throw exc;
           if (!alive.current) return;
           lost ??= Date.now();
           tries += 1;
@@ -428,6 +429,7 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
   if (typeof itemSum === "boolean") footer.push([itemSum, itemSum ? t.invSumMatch : t.invSumMismatch]);
   if (ungrounded.length > 0) footer.push([false, t.ungroundedFieldsWarn(ungrounded.length, ...fieldNames(ungrounded, lang))]);
   const colorOf = (id: string) => colors[id] ?? "var(--ink-2)";
+  const lostNotice = lostFor !== null && <Notice tone="bad">{t.lostBackendNotice(durationText(lostFor, lang))}</Notice>;
 
   const firstAt = (match: (line: JobEvent) => boolean) => events.find(match)?.t;
   const failedAt = job?.status === "failed" ? (job.error ?? "").split(":")[0] : null;
@@ -565,7 +567,7 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
         bodyClassName="p-0 gap-0"
       >
         {!job ? (
-          busy && <p className="p-[18px] text-ink-3">{t.uploadingImage}</p>
+          busy && <div className="p-[18px]">{lostNotice || <p className="text-ink-3">{t.uploadingImage}</p>}</div>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-line px-[18px] py-3">
@@ -608,11 +610,7 @@ export default function Node1Page({ api, endpoints, pollMs, go, onBusy }: {
               </div>
             </div>
 
-            {lostFor !== null && (
-              <div className="px-[18px] pt-3">
-                <Notice tone="bad">{t.lostBackendNotice(durationText(lostFor, lang))}</Notice>
-              </div>
-            )}
+            {lostNotice && <div className="px-[18px] pt-3">{lostNotice}</div>}
             {job.status === "failed" && (
               <div className="px-[18px] pt-3">
                 <Notice tone="bad">{t.failedStepPrefix} {job.error}</Notice>

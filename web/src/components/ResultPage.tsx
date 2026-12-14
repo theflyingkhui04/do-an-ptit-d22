@@ -23,9 +23,10 @@ import {
   secondsSince,
   useNow,
 } from "@/components/ui";
-import type { Api, BenchCell, BenchConfig, BenchRun, Endpoint, SpeedResult } from "@/lib/api";
+import { isRefusal, type Api, type BenchCell, type BenchConfig, type BenchRun, type Endpoint, type SpeedResult } from "@/lib/api";
 import { formatMs, formatNumber, formatSpeedup } from "@/lib/format";
 import { useI18n, type Dict, type Lang } from "@/lib/i18n";
+import { durationText } from "@/lib/liveness";
 import { OFFICIAL_GPUS, officialRun, type OfficialGpu } from "@/lib/official";
 
 type Workload = "W1" | "W2" | "W3";
@@ -37,6 +38,7 @@ type MetricKey = "tpot" | "ttft" | "latency" | "throughput";
 const LEVELS: Record<PresetKey, number[]> = { quick: [1, 8, 32], full: [1, 2, 4, 8, 16, 32] };
 const REQUESTS = { requests: 8, repeats: 1, warmup: 3 };
 const FINAL = ["done", "failed", "interrupted"];
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // runs of the former single-invoice mode may still be saved
 const speedRuns = (runs: BenchRun[]) => runs.filter((r) => r.kind === "speed");
 // as a live run of a vanilla and an adaptive endpoint
@@ -240,7 +242,7 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
   go: (page: PageId) => void;
   onBusy?: (busy: boolean) => void;
 }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [selected, setSelected] = useState<string[]>(() => defaultTarget(endpoints, 6));
   const [workload, setWorkload] = useState<Workload>("W1");
   const [preset, setPreset] = useState<PresetKey>("quick");
@@ -249,6 +251,7 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
   const [shownId, setShownId] = useState<string | null>(null);
   const [official, setOfficial] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lostSince, setLostSince] = useState<number | null>(null);
   const alive = useRef(true);
   const colors = endpointColors(endpoints);
   const running = current !== null && !FINAL.includes(current.status);
@@ -258,8 +261,18 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
   const poll = useCallback(
     async (runId: string) => {
       for (;;) {
-        const run = await api.bench(runId);
+        let run: BenchRun;
+        try {
+          run = await api.bench(runId);
+        } catch (exc) {
+          if (isRefusal(exc)) throw exc;
+          if (!alive.current) return;
+          setLostSince((since) => since ?? Date.now());
+          await sleep(pollMs * 3);
+          continue;
+        }
         if (!alive.current) return;
+        setLostSince(null);
         setCurrent(run);
         if (FINAL.includes(run.status)) {
           setShownId(run.run_id);
@@ -268,7 +281,7 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
           if (alive.current) setRuns(speedRuns(list));
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, pollMs));
+        await sleep(pollMs);
       }
     },
     [api, pollMs],
@@ -330,6 +343,7 @@ export default function ResultPage({ api, endpoints, pollMs, go, onBusy }: {
           <span>{total ? <><b className="text-ink">{done}/{total}</b> {t.requestsUnit}</> : t.preparing}</span>
           <span>{t.elapsedLabel}: <b className="text-ink">{secondsSince(Date.parse(current.created_at), now)} s</b></span>
         </p>
+        {lostSince !== null && <Notice tone="bad">{t.lostBackendNotice(durationText((now - lostSince) / 1000, lang))}</Notice>}
       </div>
     );
   } else if (official) {
