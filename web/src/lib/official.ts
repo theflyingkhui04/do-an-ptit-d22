@@ -89,8 +89,11 @@ export const WORKLOAD_LABELS: Record<string, string> = {
   W3: "Node 3, viết báo cáo (W3)",
 };
 
-// Only the bookshop invoice is offered: m0_04_001 shows a customer's card number and name, and on
-// m0_04_015 the model reads the cash the customer handed over as the invoice total.
+// Invoices tried on vanilla, static K = 3 and adaptive on 19/12, all three reading every amount right.
+// Left out: m0_04_001 shows a customer's card number and name, and on m0_04_015 the model reads the cash the
+// customer handed over as the invoice total.
 export const SAMPLES = [
   { id: "m0_04_021", file: "/samples/m0_04_021.jpg", label: "Nhà sách Cẩm Phả, 14/08/2020" },
+  { id: "m0_04_029", file: "/samples/m0_04_029.jpg", label: "MINIMART ANAN, 16/08/2020, 69.000đ" },
+  { id: "m0_04_018", file: "/samples/m0_04_018.jpg", label: "Thức Coffee, 21/04/2019" },
 ];

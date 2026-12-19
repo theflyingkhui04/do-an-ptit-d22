@@ -110,7 +110,7 @@ describe("work keeps running on other pages", () => {
     const api = fakeApi({ ask: vi.fn(() => new Promise<QuestionResult>((resolve) => pending.push(resolve))) });
     open("node2", api);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^Q1/ }));
+    await user.click(await screen.findByRole("button", { name: /^Tổng chi tiêu tháng 08\/2020/ }));
     await waitFor(() => expect(pending.length).toBeGreaterThan(0));
 
     await user.click(navLink(/Trích xuất hóa đơn/));
@@ -123,7 +123,7 @@ describe("work keeps running on other pages", () => {
     const pending: ((result: QuestionResult) => void)[] = [];
     open("node2", fakeApi({ ask: vi.fn(() => new Promise<QuestionResult>((resolve) => pending.push(resolve))) }));
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^Q1/ }));
+    await user.click(await screen.findByRole("button", { name: /^Tổng chi tiêu tháng 08\/2020/ }));
     await waitFor(() => expect(pending.length).toBeGreaterThan(0));
 
     await user.click(navLink(/Trích xuất hóa đơn/));
@@ -156,29 +156,34 @@ describe("work keeps running on other pages", () => {
 });
 
 describe("node 2 samples", () => {
-  it("asks Q3 about the highest-value store", async () => {
+  it("asks about the highest-value store", async () => {
     const api = fakeApi();
     open("node2", api);
-    await userEvent.setup().click(await screen.findByRole("button", { name: /^Q3Cửa hàng giá trị cao nhất/ }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Cửa hàng giá trị cao nhất" }));
     await waitFor(() => expect(api.ask).toHaveBeenCalledWith("Cửa hàng nào có tổng giá trị hóa đơn cao nhất?", expect.any(String)));
   });
 
-  it("offers only the sample questions whose answers suit the demo", async () => {
+  it("names the sample questions without their ids and offers only those that suit the demo", async () => {
     open("node2", fakeApi());
-    await screen.findByRole("button", { name: /^Q1Tổng chi tiêu tháng 08\/2020/ });
-    expect(screen.getByRole("button", { name: /^Q3Cửa hàng giá trị cao nhất/ })).toBeInTheDocument();
-    for (const id of ["Q2", "Q4", "Q5", "Q6"]) {
-      expect(screen.queryByRole("button", { name: new RegExp(`^${id}`) })).toBeNull();
-    }
+    const group = await screen.findByRole("group", { name: "Câu hỏi mẫu" });
+    const names = within(group).getAllByRole("button").map((b) => b.textContent);
+    expect(names).toEqual([
+      "Tổng chi tiêu tháng 08/2020",
+      "Số hóa đơn tháng 08/2020",
+      "Ngày chi tiêu cao nhất",
+      "Cửa hàng giá trị cao nhất",
+    ]);
   });
 });
 
 describe("demo samples", () => {
-  it("offers only the bookshop invoice in Node 1", async () => {
+  it("offers only the invoices that suit the demo in Node 1", async () => {
     open("node1", fakeApi());
     await screen.findByRole("button", { name: /Nhà sách Cẩm Phả, 14\/08\/2020/ });
+    expect(screen.getByRole("button", { name: /MINIMART ANAN, 16\/08\/2020, 69\.000đ/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Thức Coffee, 21\/04\/2019/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /MINIMART ANAN, 10\/08\/2020/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /MINIMART ANAN, 16\/08\/2020/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^MINIMART ANAN, 16\/08\/2020$/ })).toBeNull();
   });
 
   it("offers only the recent-spending and store reports in Node 3", async () => {
@@ -684,7 +689,7 @@ describe("node 2", () => {
     const user = userEvent.setup();
     // Both endpoints are selectable (none locked)
     expect(await screen.findByRole("checkbox", { name: "vanilla" })).not.toBeDisabled();
-    await user.click(screen.getByRole("button", { name: /^Q1/ }));
+    await user.click(screen.getByRole("button", { name: /^Tổng chi tiêu tháng 08\/2020/ }));
     await screen.findByText("Tổng chi tiêu là 3.912.000 đồng.");
 
     const compare = screen.getByRole("table", { name: "So sánh với vanilla" });
@@ -1024,7 +1029,7 @@ describe("layout on every screen size", () => {
   it("keeps the line breaks of a Node 2 answer", async () => {
     open("node2", fakeApi({ ask: vi.fn(async () => question({ answer: "Các ngày:\n- 01/08: 10.000" })) }));
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^Q1/ }));
+    await user.click(await screen.findByRole("button", { name: /^Tổng chi tiêu tháng 08\/2020/ }));
     const [text] = await screen.findAllByText(/Các ngày:/);
     expect(text).toHaveClass("whitespace-pre-line");
   });
@@ -1107,7 +1112,7 @@ describe("layout on every screen size", () => {
   it("stacks each summary row where there is little room, with its column names", async () => {
     open("node2", fakeApi());
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^Q1/ }));
+    await user.click(await screen.findByRole("button", { name: /^Tổng chi tiêu tháng 08\/2020/ }));
     const compare = await screen.findByRole("table", { name: "So sánh với vanilla" });
     expect(within(compare).getAllByRole("cell").map((c) => c.getAttribute("data-label"))).toEqual(["Endpoint", "Kết quả", "Tốc độ (TPOT)"]);
     for (const cell of within(compare).getAllByRole("cell")) expect(cell).toHaveClass("@max-[740px]:block", "[overflow-wrap:break-word]");

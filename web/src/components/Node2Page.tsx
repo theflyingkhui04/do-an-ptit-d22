@@ -350,7 +350,7 @@ export default function Node2Page({ api, endpoints, go, onBusy }: {
                   round?.question === q.question ? "border-brand bg-brand-soft font-medium text-brand" : "border-line bg-surface text-ink-2 enabled:hover:border-brand enabled:hover:text-brand",
                 )}
               >
-                <b className="mr-1.5 font-semibold opacity-70">{q.id}</b>{q.short}
+                {q.short}
               </button>
             ))}
           </div>

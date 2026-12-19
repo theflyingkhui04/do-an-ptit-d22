@@ -33,15 +33,20 @@ export interface SampleQuestion {
   question: string;
 }
 
-// Demo buttons keep the benchmark ids. Q2, Q4, Q5 and Q6 are left out: on the demo data their answers are
-// thin (an item on 2 invoices), contradict Node 3 (VAT count), show an undated row, or a misread 10,7 % tax rate.
+// Questions tried on the three demo endpoints on 19/12: same, clean answer on each. Left out from the benchmark
+// set: Q2 (an item on 2 invoices), Q4 (VAT count that contradicts Node 3), Q5 (an undated row), Q6 (a misread
+// 10,7 % tax rate). The ids are keys only; the buttons show the short name.
 const QUESTIONS_BY_LANG: Record<Lang, SampleQuestion[]> = {
   vi: [
     { id: "Q1", short: "Tổng chi tiêu tháng 08/2020", question: "Tổng chi tiêu trong tháng 08/2020 là bao nhiêu?" },
+    { id: "D1", short: "Số hóa đơn tháng 08/2020", question: "Có bao nhiêu hóa đơn được lập trong tháng 08/2020?" },
+    { id: "D2", short: "Ngày chi tiêu cao nhất", question: "Ngày nào có tổng chi tiêu cao nhất?" },
     { id: "Q3", short: "Cửa hàng giá trị cao nhất", question: "Cửa hàng nào có tổng giá trị hóa đơn cao nhất?" },
   ],
   en: [
     { id: "Q1", short: "Total spend in 08/2020", question: "Tổng chi tiêu trong tháng 08/2020 là bao nhiêu?" },
+    { id: "D1", short: "Invoices in 08/2020", question: "Có bao nhiêu hóa đơn được lập trong tháng 08/2020?" },
+    { id: "D2", short: "Highest-spending day", question: "Ngày nào có tổng chi tiêu cao nhất?" },
     { id: "Q3", short: "Highest-value store", question: "Cửa hàng nào có tổng giá trị hóa đơn cao nhất?" },
   ],
 };
