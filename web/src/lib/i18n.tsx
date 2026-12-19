@@ -341,7 +341,6 @@ export const TRANSLATIONS = {
     sampleReports: [
       { short: "Chi tiêu gần đây", text: "Báo cáo chi tiêu và dashboard của các hóa đơn gần nhất" },
       { short: "So sánh cửa hàng", text: "Cửa hàng nào chi nhiều nhất? So sánh các cửa hàng" },
-      { short: "Tình hình VAT", text: "Tình hình thuế VAT trong các hóa đơn" },
     ],
     kpiLabels: {
       so_hoa_don: "Số hóa đơn",
@@ -742,7 +741,6 @@ export const TRANSLATIONS = {
     sampleReports: [
       { short: "Recent spending", text: "Báo cáo chi tiêu và dashboard của các hóa đơn gần nhất" },
       { short: "Store comparison", text: "Cửa hàng nào chi nhiều nhất? So sánh các cửa hàng" },
-      { short: "VAT overview", text: "Tình hình thuế VAT trong các hóa đơn" },
     ],
     kpiLabels: {
       so_hoa_don: "Invoices",

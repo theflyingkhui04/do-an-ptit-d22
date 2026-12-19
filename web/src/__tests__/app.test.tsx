@@ -156,11 +156,36 @@ describe("work keeps running on other pages", () => {
 });
 
 describe("node 2 samples", () => {
-  it("asks Q2 about the item on the most invoices", async () => {
+  it("asks Q3 about the highest-value store", async () => {
     const api = fakeApi();
     open("node2", api);
-    await userEvent.setup().click(await screen.findByRole("button", { name: /^Q2Mặt hàng có trong nhiều hóa đơn nhất/ }));
-    await waitFor(() => expect(api.ask).toHaveBeenCalledWith("Mặt hàng nào có trong nhiều hóa đơn nhất?", expect.any(String)));
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Q3Cửa hàng giá trị cao nhất/ }));
+    await waitFor(() => expect(api.ask).toHaveBeenCalledWith("Cửa hàng nào có tổng giá trị hóa đơn cao nhất?", expect.any(String)));
+  });
+
+  it("offers only the sample questions whose answers suit the demo", async () => {
+    open("node2", fakeApi());
+    await screen.findByRole("button", { name: /^Q1Tổng chi tiêu tháng 08\/2020/ });
+    expect(screen.getByRole("button", { name: /^Q3Cửa hàng giá trị cao nhất/ })).toBeInTheDocument();
+    for (const id of ["Q2", "Q4", "Q5", "Q6"]) {
+      expect(screen.queryByRole("button", { name: new RegExp(`^${id}`) })).toBeNull();
+    }
+  });
+});
+
+describe("demo samples", () => {
+  it("offers only the bookshop invoice in Node 1", async () => {
+    open("node1", fakeApi());
+    await screen.findByRole("button", { name: /Nhà sách Cẩm Phả, 14\/08\/2020/ });
+    expect(screen.queryByRole("button", { name: /MINIMART ANAN, 10\/08\/2020/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /MINIMART ANAN, 16\/08\/2020/ })).toBeNull();
+  });
+
+  it("offers only the recent-spending and store reports in Node 3", async () => {
+    open("node3", fakeApi());
+    await screen.findByRole("button", { name: "Chi tiêu gần đây" });
+    expect(screen.getByRole("button", { name: "So sánh cửa hàng" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tình hình VAT" })).toBeNull();
   });
 });
 
@@ -1055,8 +1080,8 @@ describe("layout on every screen size", () => {
 
   it("shows whole sample names and the run button beside the endpoint choice in Node 1", async () => {
     open("node1", fakeApi());
-    const sample = await screen.findByRole("button", { name: /MINIMART ANAN, 10\/08\/2020/ });
-    expect(within(sample).getByText("MINIMART ANAN, 10/08/2020")).not.toHaveClass("truncate");
+    const sample = await screen.findByRole("button", { name: /Nhà sách Cẩm Phả, 14\/08\/2020/ });
+    expect(within(sample).getByText("Nhà sách Cẩm Phả, 14/08/2020")).not.toHaveClass("truncate");
     const run = screen.getByRole("button", { name: "Bắt đầu" });
     expect(screen.getByRole("group", { name: "Chọn LLM" }).parentElement).toContainElement(run);
   });

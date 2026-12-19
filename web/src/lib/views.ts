@@ -33,22 +33,16 @@ export interface SampleQuestion {
   question: string;
 }
 
+// Demo buttons keep the benchmark ids. Q2, Q4, Q5 and Q6 are left out: on the demo data their answers are
+// thin (an item on 2 invoices), contradict Node 3 (VAT count), show an undated row, or a misread 10,7 % tax rate.
 const QUESTIONS_BY_LANG: Record<Lang, SampleQuestion[]> = {
   vi: [
     { id: "Q1", short: "Tổng chi tiêu tháng 08/2020", question: "Tổng chi tiêu trong tháng 08/2020 là bao nhiêu?" },
-    { id: "Q2", short: "Mặt hàng có trong nhiều hóa đơn nhất", question: "Mặt hàng nào có trong nhiều hóa đơn nhất?" },
     { id: "Q3", short: "Cửa hàng giá trị cao nhất", question: "Cửa hàng nào có tổng giá trị hóa đơn cao nhất?" },
-    { id: "Q4", short: "Số hóa đơn có VAT", question: "Có bao nhiêu hóa đơn có phát sinh VAT?" },
-    { id: "Q5", short: "Tổng tiền theo ngày", question: "Tổng tiền theo từng ngày lập hóa đơn là bao nhiêu?" },
-    { id: "Q6", short: "Thuế theo từng loại", question: "Mức thuế suất và tổng tiền thuế theo từng loại thuế là bao nhiêu?" },
   ],
   en: [
     { id: "Q1", short: "Total spend in 08/2020", question: "Tổng chi tiêu trong tháng 08/2020 là bao nhiêu?" },
-    { id: "Q2", short: "Item on the most invoices", question: "Mặt hàng nào có trong nhiều hóa đơn nhất?" },
     { id: "Q3", short: "Highest-value store", question: "Cửa hàng nào có tổng giá trị hóa đơn cao nhất?" },
-    { id: "Q4", short: "Invoices with VAT", question: "Có bao nhiêu hóa đơn có phát sinh VAT?" },
-    { id: "Q5", short: "Daily spending total", question: "Tổng tiền theo từng ngày lập hóa đơn là bao nhiêu?" },
-    { id: "Q6", short: "Tax by category", question: "Mức thuế suất và tổng tiền thuế theo từng loại thuế là bao nhiêu?" },
   ],
 };
 
